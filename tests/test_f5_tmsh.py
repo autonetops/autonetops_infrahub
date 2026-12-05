@@ -43,6 +43,10 @@ def test_every_object_is_a_create_and_its_settings_in_dependency_order():
         "create ltm monitor http /Common/hc_http",
         'modify ltm monitor http /Common/hc_http description none interval 5 timeout 16 '
         'send "GET /health HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n" recv "200 OK"',
+        "create ltm node /Common/10.1.1.10 address 10.1.1.10",
+        "modify ltm node /Common/10.1.1.10 monitor default",
+        "create ltm node /Common/10.1.1.11 address 10.1.1.11",
+        "modify ltm node /Common/10.1.1.11 monitor default",
         "create ltm pool /Common/web",
         "modify ltm pool /Common/web description none load-balancing-mode least-connections-member "
         "min-active-members 0 slow-ramp-time 10 service-down-action reset reselect-tries 0 allow-snat yes "
@@ -71,7 +75,7 @@ def test_a_changed_setting_sends_that_objects_settings_and_nothing_else():
     assert [ln.split(" description")[0] for ln in added(before, after)] == ["modify ltm pool /Common/web"]
 
 
-def test_a_member_taken_out_leaves_with_the_members_line():
+def test_a_member_taken_out_leaves_with_the_members_line_and_its_node_is_no_longer_created():
     before = data([vip("app", "10.0.0.10/32", 80)])
     after = copy.deepcopy(before)
     pool = after["DcimLoadBalancer"]["edges"][0]["node"]["cluster"]["node"]["pools"]["edges"][0]["node"]
@@ -79,6 +83,10 @@ def test_a_member_taken_out_leaves_with_the_members_line():
     (line,) = added(before, after)
     assert line.startswith("modify ltm pool /Common/web members replace-all-with { /Common/10.1.1.10:80 ")
     assert "10.1.1.11" not in line
+    # dbcli deletes what is no longer created, after the pool stopped using it
+    assert [ln for ln in lines(before) if ln not in lines(after) and ln.startswith("create ")] == [
+        "create ltm node /Common/10.1.1.11 address 10.1.1.11"
+    ]
 
 
 def test_a_moved_virtual_server_keeps_one_way_to_its_new_address():

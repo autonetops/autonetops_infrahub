@@ -5,7 +5,7 @@ another form. dbcli rollouts compare the artifact of a proposed change with
 the one on main and type the lines the change adds on the box. So:
 
 * every line is a whole tmsh command, valid by itself, in dependency order
-  (monitors, pools, SNAT pools, virtual servers);
+  (monitors, nodes, pools, SNAT pools, virtual servers);
 * an object is a ``create`` line and a ``modify`` line. ``create`` only puts
   the object in place (a virtual server is created disabled). ``modify``
   carries every setting, so the box checks them together and a changed
@@ -14,13 +14,13 @@ the one on main and type the lines the change adds on the box. So:
 * lists are ``replace-all-with``: a member or a profile taken out in Infrahub
   leaves the box with the same line.
 
-What a line difference cannot deliver:
-  * an object deleted in Infrahub. Its lines leave the artifact and nothing
-    is typed (that takes ``delete``);
-  * a monitor setting that is cleared: the line goes out without it and the
-    box keeps the old value.
-Nodes are not listed: a member carries its address and the box creates the
-node.
+An object deleted in Infrahub loses its lines. dbcli reads a ``create`` line
+that is gone as ``delete`` of that object, last created first, and sends it
+only when the rollout includes removals. A node is listed for that reason: the
+box would create it with its first member and keep it after the last.
+
+What a line difference cannot deliver: a monitor setting that is cleared. The
+line goes out without it and the box keeps the old value.
 """
 
 import pathlib
@@ -60,6 +60,10 @@ def monitor_lines(path, monitor):
         if key in monitor:
             words.append(f"{word} {form(monitor[key])}")
     return [f"create ltm monitor {kind} {path}", f"modify ltm monitor {kind} {path} {' '.join(words)}"]
+
+
+def node_lines(path, node):
+    return [f"create ltm node {path} address {node['address']}", f"modify ltm node {path} monitor {node['monitor']}"]
 
 
 def pool_lines(path, pool):
@@ -122,6 +126,7 @@ def render(view):
     ]
     for title, key, lines in (
         ("monitors", "monitors", monitor_lines),
+        ("nodes", "nodes", node_lines),
         ("pools", "pools", pool_lines),
         ("SNAT pools", "snatpools", snatpool_lines),
         ("virtual servers", "virtual_servers", virtual_lines),
