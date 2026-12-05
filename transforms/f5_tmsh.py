@@ -43,7 +43,7 @@ def text(value):
     """A free-text value as tmsh takes it; ``none`` clears the setting."""
     if value in (None, ""):
         return "none"
-    # shortcut: a bare `?` opens help in an interactive tmsh, so it is written `\?`; not tried on a box, check with the first monitor that has one.
+    # a bare `?` opens help in an interactive tmsh, so it is written `\?`: LB-DC2 took it and lists the string back the same way
     return '"' + " ".join(str(value).split()).replace('"', '\\"').replace("?", "\\?") + '"'
 
 
@@ -97,8 +97,10 @@ def snatpool_lines(path, snatpool):
 
 def virtual_lines(path, vs):
     destination = f"{vs['destination']}{'.' if ':' in vs['destination'] else ':'}{vs['port']}"
+    # every profile in braces of its own: tmsh gives a block to all the bare names before it
+    # (LB-DC2 read `http tcp clientssl { context clientside }` as three client-side profiles and refused it)
     profiles = (
-        vs["profiles"]
+        [f"{p} {{ }}" for p in vs["profiles"]]
         + [f"{p} {{ context clientside }}" for p in vs["client_profiles"]]
         + [f"{p} {{ context serverside }}" for p in vs["server_profiles"]]
     )

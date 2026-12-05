@@ -59,7 +59,7 @@ def test_every_object_is_a_create_and_its_settings_in_dependency_order():
         "create ltm virtual /Common/app destination 10.0.0.10:443 disabled",
         "modify ltm virtual /Common/app description none destination 10.0.0.10:443 mask 255.255.255.255 "
         "source 0.0.0.0/0 ip-protocol tcp pool /Common/web "
-        "profiles replace-all-with { /Common/http /Common/tcp /Common/clientssl { context clientside } "
+        "profiles replace-all-with { /Common/http { } /Common/tcp { } /Common/clientssl { context clientside } "
         "/Common/extra-ssl { context clientside } } "
         "persist replace-all-with { /Common/cookie { default yes } } rules { /Common/r1 } "
         "source-address-translation { type snat pool /Common/out } translate-address enabled translate-port enabled "
