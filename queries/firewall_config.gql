@@ -1,4 +1,5 @@
-# One firewall and its security rules (transforms/firewall_config.py).
+# One firewall, its security rules and the address objects they name
+# (transforms/firewall_config.py).
 # Only FirewallPolicyRule is read: the other FirewallGenericRules kinds are
 # tag based (zone/env/role) and hold no action, order or addresses.
 query firewall_config($device: String!) {
@@ -32,6 +33,32 @@ query firewall_config($device: String!) {
                 profile_setting { value }
                 source_zones { edges { node { name { value } } } }
                 destination_zones { edges { node { name { value } } } }
+                source_address_objects {
+                  edges {
+                    node {
+                      __typename
+                      name { value }
+                      description { value }
+                      ... on FirewallAddress { address_type { value } value { value } }
+                      ... on FirewallAddressGroup {
+                        members { edges { node { name { value } description { value } address_type { value } value { value } } } }
+                      }
+                    }
+                  }
+                }
+                destination_address_objects {
+                  edges {
+                    node {
+                      __typename
+                      name { value }
+                      description { value }
+                      ... on FirewallAddress { address_type { value } value { value } }
+                      ... on FirewallAddressGroup {
+                        members { edges { node { name { value } description { value } address_type { value } value { value } } } }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

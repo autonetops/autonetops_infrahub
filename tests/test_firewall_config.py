@@ -42,9 +42,20 @@ def rule(name, position, **kw):
         "log_end": v(True),
         "log_setting": v(None),
         "profile_setting": v(kw.get("profile")),
+        "source_address_objects": edges(*kw.get("src_objects", [])),
+        "destination_address_objects": edges(*kw.get("dst_objects", [])),
         "source_zones": edges(*({"name": v(z)} for z in kw.get("src_zones", []))),
         "destination_zones": edges(*({"name": v(z)} for z in kw.get("dst_zones", []))),
     }
+
+
+def address(name, value, kind="ip-netmask", description=None):
+    return {"__typename": "FirewallAddress", "name": v(name), "description": v(description),
+            "address_type": v(kind), "value": v(value)}
+
+
+def group(name, *members):
+    return {"__typename": "FirewallAddressGroup", "name": v(name), "description": v(None), "members": edges(*members)}
 
 
 def render(*rules, platform="paloalto_panos"):
@@ -94,3 +105,35 @@ def test_not_set_here():
     assert lines(out)[-1] == "move vsys vsys2 rulebase security rules v2 top"
     assert render(platform="fortios") == "# No template for platform 'fortios' (firewall FW1).\n"
     assert lines(render()) == []
+
+
+def test_named_addresses_are_written_before_the_rules_that_name_them():
+    web1, web2 = address("web-1", "10.1.1.10/32", description="front"), address("web-2", "10.1.1.11/32")
+    out = lines(render(rule("in", 1, src_objects=[address("partner net", "198.51.100.0/24")], source=["any", "192.0.2.7"],
+                            dst_objects=[group("web", web2, web1)])))
+    assert out[:7] == [
+        'set address "partner net" ip-netmask 198.51.100.0/24',
+        "set address web-1 ip-netmask 10.1.1.10/32", 'set address web-1 description "front"',
+        "set address web-2 ip-netmask 10.1.1.11/32",
+        "set address-group web static web-1", "set address-group web static web-2",
+        "set rulebase security rules in from any",
+    ]
+    rule_lines = [ln for ln in out if ln.startswith("set rulebase security rules in ")]
+    assert 'set rulebase security rules in source "partner net"' in rule_lines
+    assert "set rulebase security rules in source 192.0.2.7" in rule_lines
+    assert "set rulebase security rules in source any" not in rule_lines  # any means "names nothing else"
+    assert [ln for ln in rule_lines if " destination " in ln] == ["set rulebase security rules in destination web"]
+
+
+def test_a_firewall_without_named_addresses_renders_as_before():
+    assert render(DNS).splitlines()[:2] == [
+        "# FW1 - firewall configuration, rendered by Infrahub (firewall-configuration)",
+        "# security rulebase, in evaluation order",
+    ]
+
+
+def test_an_empty_address_group_fails_the_artifact():
+    import pytest
+
+    with pytest.raises(ValueError, match="no members"):
+        render(rule("in", 1, dst_objects=[group("empty")]))

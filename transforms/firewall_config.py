@@ -11,7 +11,9 @@ send the lines a change adds, nothing else):
 * list members one per line, so a new member is one new line;
 * every single-valued setting is always written (``disabled no`` too), so
   changing it back is a new line, not a missing one;
-* rule order is ``move`` lines, each naming the rule before it.
+* rule order is ``move`` lines, each naming the rule before it;
+* the address objects and groups a firewall's rules name are written before
+  the rules, so a rule never names something the firewall lacks.
 
 What a line difference cannot deliver: taking something away (a member, a
 rule). That needs ``delete`` on the device and is not rendered here.
@@ -52,6 +54,29 @@ def _members(items, default="any"):
     return [_quote(i) for i in items]
 
 
+def _side(conn, literals, base, addresses, groups):
+    """What one side of a rule names: its objects and groups, then its
+    literals. ``any`` only when it names nothing else. The objects and
+    groups are noted for the firewall, by where they live."""
+    named = []
+    for edge in (conn or {}).get("edges", []):
+        node = edge["node"]
+        name = _v(node["name"])
+        named.append(name)
+        if node["__typename"] != "FirewallAddressGroup":
+            addresses[(base, name)] = node
+            continue
+        members = [m["node"] for m in node["members"]["edges"]]
+        if not members:
+            # PAN-OS refuses an empty group at commit: fail here, where the change is reviewed.
+            raise ValueError(f"Address group '{name}' has no members.")
+        groups[(base, name)] = sorted(_v(m["name"]) for m in members)
+        for member in members:
+            addresses[(base, _v(member["name"]))] = member
+    literal = [str(i) for i in (literals or []) if str(i).strip() and str(i) != "any"]
+    return [_quote(i) for i in sorted(named) + literal] or ["any"]
+
+
 def build_view(data):
     """The firewall as the template reads it, or None when it is not found."""
     edges = data["DcimFirewall"]["edges"]
@@ -62,7 +87,7 @@ def build_view(data):
         (e["node"] for e in fw["rules"]["edges"] if e["node"]["__typename"] == "FirewallPolicyRule"),
         key=lambda r: (_v(r["vsys"]) or DEFAULT_VSYS, _v(r["position"]) or 0, _v(r["name"])),
     )
-    rules, pushed, last = [], [], {}
+    rules, pushed, last, addresses, groups = [], [], {}, {}, {}
     for r in found:
         name, vsys = _v(r["name"]), _v(r["vsys"]) or DEFAULT_VSYS
         if (_v(r["rulebase"]) or "local") != "local":
@@ -77,8 +102,8 @@ def build_view(data):
             "after": last.get(vsys),
             "from": _members(_names(r["source_zones"])),
             "to": _members(_names(r["destination_zones"])),
-            "source": _members(_v(r["source_addresses"])),
-            "destination": _members(_v(r["destination_addresses"])),
+            "source": _side(r["source_address_objects"], _v(r["source_addresses"]), base, addresses, groups),
+            "destination": _side(r["destination_address_objects"], _v(r["destination_addresses"]), base, addresses, groups),
             "source_user": _members(_v(r["source_users"])),
             "category": _members(_v(r["url_categories"])),
             "application": _members(_v(r["applications"])),
@@ -96,6 +121,19 @@ def build_view(data):
     return {
         "name": _v(fw["name"]),
         "platform": _v(((fw.get("platform") or {}).get("node") or {}).get("name")) or "",
+        "addresses": [
+            {
+                "path": f"{base}address {_quote(name)}",
+                "type": _v(node["address_type"]),
+                "value": _v(node["value"]),
+                "description": (_v(node["description"]) or "").replace('"', "'"),
+            }
+            for (base, name), node in sorted(addresses.items())
+        ],
+        "groups": [
+            {"path": f"{base}address-group {_quote(name)}", "members": [_quote(m) for m in members]}
+            for (base, name), members in sorted(groups.items())
+        ],
         "rules": rules,
         "pushed": pushed,
     }

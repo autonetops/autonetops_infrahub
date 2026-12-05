@@ -1,9 +1,76 @@
 ---
-# PAN-OS-shaped security rule: one node per rule as the device holds it.
-# Inherits FirewallGenericRules, so it attaches to a firewall through the
-# existing DcimFirewall.rules / FirewallGenericRules.devices relationship.
+# PAN-OS-shaped security policy: rules, and the address objects they name.
+#
+# A rule inherits FirewallGenericRules, so it attaches to firewalls through
+# the existing DcimFirewall.rules / FirewallGenericRules.devices relationship.
+# That relationship is many to many, so a rule is one named policy object
+# that one or more firewalls carry (as in a Panorama device group): its NAME
+# is its identity. The uuid is what a device answers with once it holds the
+# rule; a rule written here first has none.
+#
+# Sources and destinations: address objects and groups by relationship (the
+# firewall-configuration artifact writes the objects a firewall's rules use),
+# plus a list for literals (an IP, a network, a range) and "any".
 version: "1.0"
+generics:
+  - name: GenericAddress
+    namespace: Firewall
+    label: Address object or group
+    description: What a rule's source or destination can name.
+    icon: mdi:ip-network-outline
+    include_in_menu: false
+    display_label: "{{ name__value }}"
+    human_friendly_id: ["name__value"]
+    order_by: ["name__value"]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+        order_weight: 100
+      - name: description
+        kind: Text
+        optional: true
+        order_weight: 900
 nodes:
+  - name: Address
+    namespace: Firewall
+    label: Address object
+    description: A named host, network, range or FQDN.
+    icon: mdi:ip-network-outline
+    include_in_menu: false
+    inherit_from:
+      - FirewallGenericAddress
+    attributes:
+      - name: address_type
+        kind: Dropdown
+        default_value: ip-netmask
+        order_weight: 200
+        choices:
+          - name: ip-netmask
+            label: IP or network
+          - name: ip-range
+            label: IP range
+          - name: fqdn
+            label: FQDN
+      - name: value
+        kind: Text
+        description: 10.1.1.10, 10.1.1.0/24, 10.1.1.10-10.1.1.20 or host.example.com, as the type says.
+        order_weight: 210
+  - name: AddressGroup
+    namespace: Firewall
+    label: Address group
+    description: A static group of address objects.
+    icon: mdi:ip-network-outline
+    include_in_menu: false
+    inherit_from:
+      - FirewallGenericAddress
+    relationships:
+      - name: members
+        peer: FirewallAddress
+        identifier: firewalladdressgroup__members
+        cardinality: many
+        optional: true
+        order_weight: 300
   - name: PolicyRule
     namespace: Firewall
     label: Security Policy Rule
@@ -13,17 +80,19 @@ nodes:
     inherit_from:
       - FirewallGenericRules
     display_label: "{{ name__value }}"
-    human_friendly_id: ["uuid__value"]
+    human_friendly_id: ["name__value"]
     uniqueness_constraints:
-      - ["uuid__value"]
+      - ["name__value"]
     order_by: ["vsys__value", "position__value"]
     attributes:
       - name: name
         kind: Text
+        unique: true
         order_weight: 100
       - name: uuid
         kind: Text
-        description: Rule UUID assigned by the device.
+        description: Rule UUID assigned by the device; empty until a device holds the rule.
+        optional: true
         unique: true
         order_weight: 110
       - name: position
@@ -74,10 +143,13 @@ nodes:
         order_weight: 170
       - name: source_addresses
         kind: List
-        description: Address objects, groups or literals; ["any"] for any.
+        description: Literals (IP, network, range) or "any". Named objects go in source_address_objects.
+        optional: true
         order_weight: 200
       - name: destination_addresses
         kind: List
+        description: Literals (IP, network, range) or "any". Named objects go in destination_address_objects.
+        optional: true
         order_weight: 210
       - name: source_users
         kind: List
@@ -130,3 +202,17 @@ nodes:
         optional: true
         description: Empty means any.
         order_weight: 190
+      - name: source_address_objects
+        peer: FirewallGenericAddress
+        identifier: firewallpolicyrule__source_address_objects
+        cardinality: many
+        optional: true
+        description: Address objects and groups. None, and no literal either, means any.
+        order_weight: 205
+      - name: destination_address_objects
+        peer: FirewallGenericAddress
+        identifier: firewallpolicyrule__destination_address_objects
+        cardinality: many
+        optional: true
+        description: Address objects and groups. None, and no literal either, means any.
+        order_weight: 215
