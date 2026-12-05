@@ -1,0 +1,36 @@
+{# PAN-OS configuration-mode commands for one firewall (transforms/firewall_config.py).
+   One fact per line; see the transform for why. #}
+# {{ name }} - firewall configuration, rendered by Infrahub (firewall-configuration)
+# security rulebase, in evaluation order
+{% for r in rules %}
+#
+# rule {{ r.name }}
+{% for key in ("from", "to", "source", "destination", "source_user", "category", "application", "service", "tag") %}
+{% for member in r[key] %}
+set {{ r.path }} {{ key | replace("_", "-") }} {{ member }}
+{% endfor %}
+{% endfor %}
+set {{ r.path }} action {{ r.action }}
+set {{ r.path }} disabled {{ "yes" if r.disabled else "no" }}
+set {{ r.path }} log-start {{ "yes" if r.log_start else "no" }}
+set {{ r.path }} log-end {{ "yes" if r.log_end else "no" }}
+{% if r.description %}
+set {{ r.path }} description "{{ r.description }}"
+{% endif %}
+{% if r.log_setting %}
+set {{ r.path }} log-setting {{ r.log_setting }}
+{% endif %}
+{% if r.profile_group %}
+set {{ r.path }} profile-setting group {{ r.profile_group }}
+{% endif %}
+{% endfor %}
+{% if rules %}
+#
+# rule order: PAN-OS adds a new rule at the bottom
+{% for r in rules %}
+move {{ r.path }} {{ "after " ~ r.after if r.after else "top" }}
+{% endfor %}
+{% endif %}
+{% for p in pushed %}
+# pushed from Panorama, not set here: {{ p }}
+{% endfor %}

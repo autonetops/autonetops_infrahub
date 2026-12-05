@@ -1,0 +1,52 @@
+---
+# DcimFirewall as an artifact target.
+#
+# Artifacts can only be generated for kinds that inherit CoreArtifactTarget.
+# DcimDevice and DcimLoadBalancer do; DcimFirewall did not, so a firewall had
+# no rendered configuration and nothing for a rollout to compare.
+#
+# The node is declared in full, as it is loaded (schema-library "firewall"
+# extension), with CoreArtifactTarget added. generate_template stays true:
+# without it loading this drops the kind's object templates.
+version: "1.0"
+nodes:
+  - name: Firewall
+    namespace: Dcim
+    label: Firewall
+    icon: mdi:server
+    include_in_menu: false
+    inherit_from:
+      - FirewallGenericDevice
+      - DcimGenericDevice
+      - DcimPhysicalDevice
+      - CoreArtifactTarget
+    display_label: "{{ name__value }}"
+    human_friendly_id:
+      - name__value
+    uniqueness_constraints:
+      - - name__value
+    order_by:
+      - name__value
+    generate_template: true
+    attributes:
+      - name: status
+        kind: Dropdown
+        optional: true
+        choices:
+          - name: provisioning
+            description: In the process of being set up and configured.
+            color: "#ffff7f"
+            label: Provisioning
+          - name: maintenance
+            description: Undergoing routine maintenance or repairs.
+            color: "#ffd27f"
+            label: Maintenance
+          - name: drained
+            description: Temporarily taken out of service.
+            color: "#bfbfbf"
+            label: Drained
+          - name: active
+            description: Fully operational and currently in service.
+            color: "#7fbf7f"
+            label: Active
+        order_weight: 1100

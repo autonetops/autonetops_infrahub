@@ -1,0 +1,42 @@
+# One firewall and its security rules (transforms/firewall_config.py).
+# Only FirewallPolicyRule is read: the other FirewallGenericRules kinds are
+# tag based (zone/env/role) and hold no action, order or addresses.
+query firewall_config($device: String!) {
+  DcimFirewall(name__value: $device) {
+    edges {
+      node {
+        name { value }
+        platform { node { name { value } } }
+        rules {
+          edges {
+            node {
+              __typename
+              ... on FirewallPolicyRule {
+                name { value }
+                position { value }
+                vsys { value }
+                rulebase { value }
+                action { value }
+                disabled { value }
+                description { value }
+                source_addresses { value }
+                destination_addresses { value }
+                source_users { value }
+                applications { value }
+                services { value }
+                url_categories { value }
+                rule_tags { value }
+                log_start { value }
+                log_end { value }
+                log_setting { value }
+                profile_setting { value }
+                source_zones { edges { node { name { value } } } }
+                destination_zones { edges { node { name { value } } } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

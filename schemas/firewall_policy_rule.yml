@@ -1,0 +1,132 @@
+---
+# PAN-OS-shaped security rule: one node per rule as the device holds it.
+# Inherits FirewallGenericRules, so it attaches to a firewall through the
+# existing DcimFirewall.rules / FirewallGenericRules.devices relationship.
+version: "1.0"
+nodes:
+  - name: PolicyRule
+    namespace: Firewall
+    label: Security Policy Rule
+    description: A security policy rule as configured on the firewall (PAN-OS rulebase order).
+    icon: mdi:shield-check
+    include_in_menu: false
+    inherit_from:
+      - FirewallGenericRules
+    display_label: "{{ name__value }}"
+    human_friendly_id: ["uuid__value"]
+    uniqueness_constraints:
+      - ["uuid__value"]
+    order_by: ["vsys__value", "position__value"]
+    attributes:
+      - name: name
+        kind: Text
+        order_weight: 100
+      - name: uuid
+        kind: Text
+        description: Rule UUID assigned by the device.
+        unique: true
+        order_weight: 110
+      - name: position
+        kind: Number
+        description: Position in the rulebase (1 = first evaluated).
+        order_weight: 120
+      - name: vsys
+        kind: Text
+        default_value: vsys1
+        order_weight: 130
+      - name: rulebase
+        kind: Dropdown
+        default_value: local
+        choices:
+          - name: local
+            label: Local
+          - name: pre
+            label: Panorama pre-rulebase
+          - name: post
+            label: Panorama post-rulebase
+        order_weight: 140
+      - name: action
+        kind: Dropdown
+        order_weight: 150
+        choices:
+          - name: allow
+            label: Allow
+            color: "#2e7d32"
+          - name: deny
+            label: Deny
+            color: "#c62828"
+          - name: drop
+            label: Drop
+            color: "#c62828"
+          - name: reset-client
+            label: Reset client
+          - name: reset-server
+            label: Reset server
+          - name: reset-both
+            label: Reset both
+      - name: disabled
+        kind: Boolean
+        default_value: false
+        order_weight: 160
+      - name: description
+        kind: Text
+        optional: true
+        order_weight: 170
+      - name: source_addresses
+        kind: List
+        description: Address objects, groups or literals; ["any"] for any.
+        order_weight: 200
+      - name: destination_addresses
+        kind: List
+        order_weight: 210
+      - name: source_users
+        kind: List
+        optional: true
+        order_weight: 220
+      - name: applications
+        kind: List
+        order_weight: 230
+      - name: services
+        kind: List
+        description: Service objects, "application-default" or "any".
+        order_weight: 240
+      - name: url_categories
+        kind: List
+        optional: true
+        order_weight: 250
+      - name: rule_tags
+        kind: List
+        optional: true
+        order_weight: 260
+      - name: log_start
+        kind: Boolean
+        default_value: false
+        order_weight: 300
+      - name: log_end
+        kind: Boolean
+        default_value: true
+        order_weight: 310
+      - name: log_setting
+        kind: Text
+        optional: true
+        order_weight: 320
+      - name: profile_setting
+        kind: Text
+        optional: true
+        description: Security profile group, empty when the rule is uninspected.
+        order_weight: 330
+    relationships:
+      - name: source_zones
+        peer: FirewallZone
+        identifier: firewallpolicyrule__source_zones
+        cardinality: many
+        optional: true
+        description: Empty means any.
+        order_weight: 180
+      - name: destination_zones
+        peer: FirewallZone
+        identifier: firewallpolicyrule__destination_zones
+        cardinality: many
+        optional: true
+        description: Empty means any.
+        order_weight: 190

@@ -17,12 +17,15 @@
 #   edge_bgp                - the edge pair whose bgp_local_pref the generator swaps
 #   vrfs                    - IpamVRF nodes whose per-PE route distinguishers the
 #                             vrf_rd generator writes
+#   firewalls               - DcimFirewall nodes (firewall-configuration artifacts)
 
 # SD-WAN disabled 2026-11-18 (schema removed from Infrahub to cut load); uncomment to re-enable.
 schemas:
   - schemas/loadbalancer.yml
   - schemas/certificate.yml
   - schemas/ipam_vrf.yml
+  - schemas/firewall_policy_rule.yml
+  - schemas/dcim_firewall.yml
 #  - schemas/dcim_bgp.yml
 #   - schemas/sdwan.yml
 
@@ -63,6 +66,8 @@ queries:
     file_path: "queries/vrf_rd.gql"
   - name: vrf_instance_integrity
     file_path: "queries/vrf_instance_integrity.gql"
+  - name: firewall_config
+    file_path: "queries/firewall_config.gql"
 #   - name: get_sdwan_nac_data
 #     file_path: "queries/sdwan.gql"
 
@@ -129,6 +134,9 @@ python_transforms:
   - name: f5_config
     class_name: F5ConfigTransform
     file_path: "transforms/f5_config.py"
+  - name: firewall_config
+    class_name: FirewallConfigTransform
+    file_path: "transforms/firewall_config.py"
 #   - name: sdwan_nac_export
 #     class_name: SdwanNacExport
 #     file_path: "transforms/sdwan_transform.py"
@@ -192,6 +200,17 @@ artifact_definitions:
     content_type: application/yaml
     targets: load_balancers
     transformation: f5_config
+    parameters:
+      device: name__value
+
+  # A firewall's security rulebase as configuration-mode commands, one fact
+  # per line (transforms/firewall_config.py + templates/<platform>.j2).
+  # Delivered by dbcli rollouts: name it in agents.rollout_artifact_definitions.
+  - name: firewall-configuration
+    artifact_name: firewall-configuration
+    content_type: text/plain
+    targets: firewalls
+    transformation: firewall_config
     parameters:
       device: name__value
 
