@@ -134,6 +134,9 @@ python_transforms:
   - name: f5_config
     class_name: F5ConfigTransform
     file_path: "transforms/f5_config.py"
+  - name: f5_tmsh
+    class_name: F5TmshTransform
+    file_path: "transforms/f5_tmsh.py"
   - name: firewall_config
     class_name: FirewallConfigTransform
     file_path: "transforms/firewall_config.py"
@@ -200,6 +203,17 @@ artifact_definitions:
     content_type: application/yaml
     targets: load_balancers
     transformation: f5_config
+    parameters:
+      device: name__value
+
+  # The same F5 LTM state as tmsh commands (transforms/f5_tmsh.py), for delivery
+  # by line difference: name it in dbcli's agents.rollout_artifact_definitions.
+  # One box takes its changes from this OR from Terraform, not from both.
+  - name: f5-ltm-tmsh
+    artifact_name: f5-ltm-tmsh
+    content_type: text/plain
+    targets: load_balancers
+    transformation: f5_tmsh
     parameters:
       device: name__value
 

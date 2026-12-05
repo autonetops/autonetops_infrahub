@@ -164,14 +164,15 @@ def snatpool_view(sp):
 
 def vip_profiles(vip):
     """Profiles split by context, the way the bigip provider takes them."""
+
+    def listed(*fields):
+        # the *_profile attributes hold one name or several, comma-separated
+        return [full_path(n.strip()) for f in fields for n in (_v(vip.get(f)) or "").split(",") if n.strip()]
+
     explicit = [full_path(p) for p in (_v(vip.get("attached_profiles")) or [])]
-    client = [full_path(_v(vip[f])) for f in ("client_ssl_profile",) if _v(vip.get(f))]
-    server = [full_path(_v(vip[f])) for f in ("server_ssl_profile",) if _v(vip.get(f))]
-    both = explicit + [
-        full_path(_v(vip[f]))
-        for f in ("client_http_profile", "server_http_profile", "one_connect_profile")
-        if _v(vip.get(f))
-    ]
+    client = listed("client_ssl_profile")
+    server = listed("server_ssl_profile")
+    both = explicit + listed("client_http_profile", "server_http_profile", "one_connect_profile")
     if not (both or client or server):
         defaults = TYPE_DEFAULT_PROFILES.get(_v(vip.get("virtual_server_type")))
         if defaults is None:
