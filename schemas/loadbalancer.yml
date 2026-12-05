@@ -36,6 +36,10 @@
 #   - v3 (Terraform delivery): pools gain service_down_action, reselect_tries,
 #     allow_snat, allow_nat; ServiceVIP gains connection_limit, source_port.
 #     Defaults equal the F5 defaults, so existing objects need no data change.
+#   - v4 (2026-12-05): deleting a pool member no longer deletes its IP address
+#     (ip_address on_delete cascade -> no-action, as vip_ip in v2: the address
+#     may serve another member); ports are 0-65535; member `priority` is
+#     described the way the transforms render it (F5 priority-group).
 # Sidebar entries: menus/menu-loadbalancer.yml.
 #
 # Requires these kinds from schema files not in this repo yet:
@@ -442,8 +446,8 @@ generics:
         description: Service port on the backend server
         optional: true
         parameters:
-          min_value: null
-          max_value: null
+          min_value: 0
+          max_value: 65535
           excluded_values: null
         order_weight: 1100
       - name: description
@@ -484,7 +488,7 @@ generics:
         order_weight: 1380
       - name: priority
         kind: Number
-        description: Priority for failover (lower = higher priority)
+        description: 'Priority group: members with the higher number take traffic first (0 = no group)'
         optional: true
         parameters:
           min_value: null
@@ -517,7 +521,7 @@ generics:
         identifier: pool_member__ip
         cardinality: one
         max_count: 1
-        on_delete: cascade
+        on_delete: no-action
         order_weight: 1050
   - name: GenericVIP
     namespace: Loadbalancer
@@ -558,8 +562,8 @@ generics:
         kind: Number
         description: Listening port for the VIP
         parameters:
-          min_value: null
-          max_value: null
+          min_value: 0
+          max_value: 65535
           excluded_values: null
         order_weight: 1300
       - name: description
