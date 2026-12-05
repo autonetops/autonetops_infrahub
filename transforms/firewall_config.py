@@ -12,8 +12,9 @@ send the lines a change adds, nothing else):
 * every single-valued setting is always written (``disabled no`` too), so
   changing it back is a new line, not a missing one;
 * rule order is ``move`` lines, each naming the rule before it;
-* the address objects and groups a firewall's rules name are written before
-  the rules, so a rule never names something the firewall lacks.
+* the address objects, address groups and service objects a firewall's rules
+  name are written before the rules, so a rule never names something the
+  firewall lacks.
 
 What a line difference cannot deliver: taking something away (a member, a
 rule). That needs ``delete`` on the device and is not rendered here.
@@ -54,10 +55,18 @@ def _members(items, default="any"):
     return [_quote(i) for i in items]
 
 
-def _side(conn, literals, base, addresses, groups):
-    """What one side of a rule names: its objects and groups, then its
-    literals. ``any`` only when it names nothing else. The objects and
-    groups are noted for the firewall, by where they live."""
+def _named(named, literals, alone=("any",)):
+    """What a rule names in one field: its objects, then its literals. A word
+    of ``alone`` (any, application-default) is kept only when it names
+    nothing else, and the first of them is what an empty field means."""
+    literal = [str(i) for i in (literals or []) if str(i).strip()]
+    both = sorted(named) + [i for i in literal if i not in alone]
+    return [_quote(i) for i in both or literal[:1] or alone[:1]]
+
+
+def _addresses(conn, base, addresses, groups):
+    """The address objects and groups one side of a rule names, noted for the
+    firewall by where they live."""
     named = []
     for edge in (conn or {}).get("edges", []):
         node = edge["node"]
@@ -73,8 +82,34 @@ def _side(conn, literals, base, addresses, groups):
         groups[(base, name)] = sorted(_v(m["name"]) for m in members)
         for member in members:
             addresses[(base, _v(member["name"]))] = member
-    literal = [str(i) for i in (literals or []) if str(i).strip() and str(i) != "any"]
-    return [_quote(i) for i in sorted(named) + literal] or ["any"]
+    return named
+
+
+def _services(conn, base, services):
+    """The service objects a rule names. A PAN-OS service is one protocol
+    and its ports, so one that mixes protocols (or has no port) fails here."""
+    named = []
+    for edge in (conn or {}).get("edges", []):
+        node = edge["node"]
+        name = _v(node["name"])
+        named.append(name)
+        ports = [p["node"] for p in node["ports"]["edges"]]
+        protocols = {str(_v(p["protocols"]["node"]["name"])).lower() for p in ports}
+        if len(protocols) != 1 or not protocols <= {"tcp", "udp", "sctp"}:
+            raise ValueError(
+                f"Service '{name}' needs ports of exactly one protocol (tcp, udp or sctp); it has: "
+                f"{', '.join(sorted(protocols)) or 'no port'}."
+            )
+        spans = sorted(
+            (_v(p["port"]), _v(p["port"])) if p["__typename"] == "FirewallServicePort" else (_v(p["start"]), _v(p["end"]))
+            for p in ports
+        )
+        services[(base, name)] = {
+            "protocol": protocols.pop(),
+            "port": ",".join(str(a) if a == b else f"{a}-{b}" for a, b in spans),
+            "description": (_v(node["description"]) or "").replace('"', "'"),
+        }
+    return named
 
 
 def build_view(data):
@@ -87,7 +122,7 @@ def build_view(data):
         (e["node"] for e in fw["rules"]["edges"] if e["node"]["__typename"] == "FirewallPolicyRule"),
         key=lambda r: (_v(r["vsys"]) or DEFAULT_VSYS, _v(r["position"]) or 0, _v(r["name"])),
     )
-    rules, pushed, last, addresses, groups = [], [], {}, {}, {}
+    rules, pushed, last, addresses, groups, services = [], [], {}, {}, {}, {}
     for r in found:
         name, vsys = _v(r["name"]), _v(r["vsys"]) or DEFAULT_VSYS
         if (_v(r["rulebase"]) or "local") != "local":
@@ -102,12 +137,16 @@ def build_view(data):
             "after": last.get(vsys),
             "from": _members(_names(r["source_zones"])),
             "to": _members(_names(r["destination_zones"])),
-            "source": _side(r["source_address_objects"], _v(r["source_addresses"]), base, addresses, groups),
-            "destination": _side(r["destination_address_objects"], _v(r["destination_addresses"]), base, addresses, groups),
+            "source": _named(_addresses(r["source_address_objects"], base, addresses, groups), _v(r["source_addresses"])),
+            "destination": _named(
+                _addresses(r["destination_address_objects"], base, addresses, groups), _v(r["destination_addresses"])
+            ),
             "source_user": _members(_v(r["source_users"])),
             "category": _members(_v(r["url_categories"])),
             "application": _members(_v(r["applications"])),
-            "service": _members(_v(r["services"]), "application-default"),
+            "service": _named(
+                _services(r["service_objects"], base, services), _v(r["services"]), ("application-default", "any")
+            ),
             "tag": [_quote(t) for t in _v(r["rule_tags"]) or []],
             "action": _v(r["action"]),
             "disabled": bool(_v(r["disabled"])),
@@ -134,6 +173,7 @@ def build_view(data):
             {"path": f"{base}address-group {_quote(name)}", "members": [_quote(m) for m in members]}
             for (base, name), members in sorted(groups.items())
         ],
+        "services": [{"path": f"{base}service {_quote(name)}", **s} for (base, name), s in sorted(services.items())],
         "rules": rules,
         "pushed": pushed,
     }

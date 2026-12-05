@@ -42,6 +42,7 @@ def rule(name, position, **kw):
         "log_end": v(True),
         "log_setting": v(None),
         "profile_setting": v(kw.get("profile")),
+        "service_objects": edges(*kw.get("svc_objects", [])),
         "source_address_objects": edges(*kw.get("src_objects", [])),
         "destination_address_objects": edges(*kw.get("dst_objects", [])),
         "source_zones": edges(*({"name": v(z)} for z in kw.get("src_zones", []))),
@@ -56,6 +57,15 @@ def address(name, value, kind="ip-netmask", description=None):
 
 def group(name, *members):
     return {"__typename": "FirewallAddressGroup", "name": v(name), "description": v(None), "members": edges(*members)}
+
+
+def service(name, *ports, protocol="TCP"):
+    return {"name": v(name), "description": v(None), "ports": edges(*(
+        {"__typename": "FirewallServicePort", "protocols": {"node": {"name": v(protocol)}}, "port": v(p)}
+        if isinstance(p, int) else
+        {"__typename": "FirewallServiceRange", "protocols": {"node": {"name": v(p[2] if len(p) > 2 else protocol)}},
+         "start": v(p[0]), "end": v(p[1])}
+        for p in ports))}
 
 
 def render(*rules, platform="paloalto_panos"):
@@ -137,3 +147,21 @@ def test_an_empty_address_group_fails_the_artifact():
 
     with pytest.raises(ValueError, match="no members"):
         render(rule("in", 1, dst_objects=[group("empty")]))
+
+
+def test_a_named_service_is_one_line_and_replaces_application_default():
+    out = lines(render(rule("in", 1, services=["application-default"], svc_objects=[service("web", 443, 80, (8000, 8080))])))
+    assert out[0] == "set service web protocol tcp port 80,443,8000-8080"
+    assert [ln for ln in out if " service " in ln and "rulebase" in ln] == ["set rulebase security rules in service web"]
+    # no object and nothing in the list: application-default, as before
+    assert "set rulebase security rules in service application-default" in lines(render(rule("in", 1)))
+    assert "set rulebase security rules in service any" in lines(render(rule("in", 1, services=["any"])))
+
+
+def test_a_service_of_two_protocols_or_none_fails_the_artifact():
+    import pytest
+
+    with pytest.raises(ValueError, match="exactly one protocol"):
+        render(rule("in", 1, svc_objects=[service("dns", 53, (53, 53, "UDP"))]))
+    with pytest.raises(ValueError, match="no port"):
+        render(rule("in", 1, svc_objects=[service("empty")]))

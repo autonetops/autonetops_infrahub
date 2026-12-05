@@ -11,6 +11,8 @@
 # Sources and destinations: address objects and groups by relationship (the
 # firewall-configuration artifact writes the objects a firewall's rules use),
 # plus a list for literals (an IP, a network, a range) and "any".
+# Services: the FirewallService kind that was already there, by relationship;
+# the list stays for application-default, any and the predefined services.
 version: "1.0"
 generics:
   - name: GenericAddress
@@ -160,7 +162,8 @@ nodes:
         order_weight: 230
       - name: services
         kind: List
-        description: Service objects, "application-default" or "any".
+        description: application-default, any, or predefined services (service-http). Named objects go in service_objects.
+        optional: true
         order_weight: 240
       - name: url_categories
         kind: List
@@ -209,6 +212,13 @@ nodes:
         optional: true
         description: Address objects and groups. None, and no literal either, means any.
         order_weight: 205
+      - name: service_objects
+        peer: FirewallService
+        identifier: firewallpolicyrule__service_objects
+        cardinality: many
+        optional: true
+        description: Service objects. None, and nothing in services either, means application-default.
+        order_weight: 245
       - name: destination_address_objects
         peer: FirewallGenericAddress
         identifier: firewallpolicyrule__destination_address_objects

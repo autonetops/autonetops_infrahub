@@ -1,8 +1,8 @@
 {# PAN-OS configuration-mode commands for one firewall (transforms/firewall_config.py).
    One fact per line; see the transform for why. #}
 # {{ name }} - firewall configuration, rendered by Infrahub (firewall-configuration)
-{% if addresses %}
-# address objects and groups the rules name
+{% if addresses or services %}
+# objects the rules name
 {% for a in addresses %}
 set {{ a.path }} {{ a.type }} {{ a.value }}
 {% if a.description %}
@@ -13,6 +13,12 @@ set {{ a.path }} description "{{ a.description }}"
 {% for member in g.members %}
 set {{ g.path }} static {{ member }}
 {% endfor %}
+{% endfor %}
+{% for s in services %}
+set {{ s.path }} protocol {{ s.protocol }} port {{ s.port }}
+{% if s.description %}
+set {{ s.path }} description "{{ s.description }}"
+{% endif %}
 {% endfor %}
 #
 {% endif %}

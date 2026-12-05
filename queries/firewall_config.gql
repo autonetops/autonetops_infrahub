@@ -33,6 +33,24 @@ query firewall_config($device: String!) {
                 profile_setting { value }
                 source_zones { edges { node { name { value } } } }
                 destination_zones { edges { node { name { value } } } }
+                service_objects {
+                  edges {
+                    node {
+                      name { value }
+                      description { value }
+                      ports {
+                        edges {
+                          node {
+                            __typename
+                            protocols { node { name { value } } }
+                            ... on FirewallServicePort { port { value } }
+                            ... on FirewallServiceRange { start { value } end { value } }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
                 source_address_objects {
                   edges {
                     node {
