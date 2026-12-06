@@ -26,16 +26,31 @@ a change adds), so it is a partial configuration on purpose: a line that is
 not here is not removed from the device.
 """
 
+import importlib.util
 import ipaddress
 import pathlib
-import sys
 
 import jinja2
 from infrahub_sdk.transforms import InfrahubTransform
 
-# sibling import that works under Infrahub's loader and the test loader alike
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import bgp  # noqa: E402
+
+def _sibling(name):
+    """A module that sits next to this file, loaded from this file's own commit.
+
+    Infrahub imports a transform under a module name that carries its commit,
+    so every commit gets its own copy. A plain ``import bgp`` would not: it
+    is cached under that one name for the life of the worker process, and a
+    worker that has rendered before would go on running the module of an
+    older commit against the query of the new one.
+    """
+    path = pathlib.Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{name}_{abs(hash(str(path)))}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+bgp = _sibling("bgp")
 
 TEMPLATE_DIR = pathlib.Path(__file__).resolve().parent.parent / "templates"
 _JINJA = jinja2.Environment(

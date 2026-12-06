@@ -30,19 +30,35 @@ below stays registered and unchanged, which is what makes moving back a
 one-field edit rather than a rewrite.
 """
 
+import importlib.util
 import ipaddress
 import pathlib
 import re
-import sys
 
 import jinja2
 from infrahub_sdk.transforms import InfrahubTransform
 
-# sibling import that works under Infrahub's loader and the orchestrator's
-# spec_from_file_location loader alike
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import bgp  # noqa: E402
-import topology  # noqa: E402
+
+def _sibling(name):
+    """A module that sits next to this file, loaded from this file's own commit.
+
+    Infrahub imports a transform under a module name that carries its commit,
+    so every commit gets its own copy. A plain ``import topology`` would not: it
+    is cached under that one name for the life of the worker process, and a
+    worker that has rendered before would go on running the module of an
+    older commit against the query of the new one.
+    """
+    path = pathlib.Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"{name}_{abs(hash(str(path)))}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# works under Infrahub's loader and the orchestrator's spec_from_file_location
+# loader alike: neither needs this directory on sys.path
+bgp = _sibling("bgp")
+topology = _sibling("topology")
 
 LOOPBACK_PREFIXES = ("loopback", "system", "lo")
 

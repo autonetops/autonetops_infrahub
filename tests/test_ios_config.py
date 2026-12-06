@@ -201,3 +201,17 @@ def test_same_template_for_ios_xe_and_a_note_for_anything_else():
     assert render(platform="arista_eos") == (
         "! No IOS template for platform 'arista_eos' (device DC02-PE-LL3-01).\n")
     assert asyncio.run(IosConfigTransform.transform(None, {"DcimDevice": edges()})) == "! device not found\n"
+
+
+def test_sibling_modules_are_loaded_from_the_transforms_own_directory():
+    """Infrahub's workers live across commits. `import bgp` would be cached
+    under that one name and outlive the commit it was read from; the
+    transforms load it by path instead, next to themselves."""
+    import transforms.device_config as device_config
+    import transforms.ios_config as ios_config
+
+    here = pathlib.Path(ios_config.__file__).resolve().parent
+    for module in (ios_config.bgp, device_config.bgp, device_config.topology):
+        assert pathlib.Path(module.__file__).resolve().parent == here
+        assert module.__name__ not in ("bgp", "topology")
+    assert "bgp" not in sys.modules
