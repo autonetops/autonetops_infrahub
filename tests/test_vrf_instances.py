@@ -299,3 +299,22 @@ def test_check_rejects_interface_in_two_vrfs():
         _ci("v183", "PE-A", "10.0.0.1:183", members=[("a1", "PE-A", "Vlan100", None)]),
     ])
     assert "PE-A:Vlan100 is a member of 2 VRF instances (s100@PE-A, v183@PE-A)" in msg
+
+
+# --- scripts/vrf_instances_from_device.py -------------------------------------
+
+def test_sync_script_reads_a_saved_configuration():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "scripts"))
+    from vrf_instances_from_device import parse_config
+
+    saved = "\n".join([
+        "vrf definition oob", " !", " address-family ipv4", " exit-address-family", "!",
+        "vrf definition v183", " rd 10.245.246.251:183", " !", " address-family ipv4", " exit-address-family", "!",
+        "interface GigabitEthernet0/0", " vrf forwarding oob", " ip address 10.10.10.127 255.255.255.0", "!",
+        "interface GigabitEthernet0/1.183", " encapsulation dot1Q 183", " vrf forwarding v183", "!",
+        "interface Loopback0", " ip address 10.245.246.251 255.255.255.255", "!",
+        "router bgp 20", " address-family ipv4 vrf v211", "  redistribute static", "",
+    ])
+    device_rd, bindings = parse_config(saved, saved)
+    assert device_rd == {"oob": None, "v183": "10.245.246.251:183"}
+    assert bindings == {"GigabitEthernet0/0": "oob", "GigabitEthernet0/1.183": "v183"}

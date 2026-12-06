@@ -18,6 +18,10 @@ Read-only on the device (show commands). Dry run unless --apply.
     export INFRAHUB_ADDRESS=http://localhost:8000 INFRAHUB_API_TOKEN=...
     python scripts/vrf_instances_from_device.py --device DC02-PE-LL3-02 \\
         --host 10.10.10.128 --branch restore-pe-emea-02 [--apply]
+
+    # or from a saved running configuration instead of a login:
+    python scripts/vrf_instances_from_device.py --device DC02-PE-LL3-02 \\
+        --config-file pe-ll3-02.cfg --branch restore-pe-emea-02
 """
 
 import argparse
@@ -55,21 +59,30 @@ def read_device(host, device_type):
         ifaces = conn.send_command("show running-config | section ^interface")
     finally:
         conn.disconnect()
+    return parse_config(vrfs, ifaces)
 
+
+def parse_config(vrfs, ifaces):
+    """(vrf -> rd on the box, interface -> vrf) from the two sections, or
+    from a whole running configuration given as both."""
     device_rd = {}  # vrf -> rd on the box
     current = None
-    for line in vrfs.splitlines():
+    for line in vrfs.replace("\r", "").splitlines():
         if m := re.match(r"^vrf definition (\S+)", line):
             current = m[1]
             device_rd[current] = None
+        elif line and not line.startswith(" "):
+            current = None  # another section of a whole configuration
         elif current and (m := re.match(r"^\s+rd (\S+)", line)):
             device_rd[current] = m[1]
 
     bindings = {}  # interface -> vrf
     current = None
-    for line in ifaces.splitlines():
+    for line in ifaces.replace("\r", "").splitlines():
         if m := re.match(r"^interface (\S+)", line):
             current = m[1]
+        elif line and not line.startswith(" "):
+            current = None
         elif current and (m := re.match(r"^\s+(?:ip )?vrf forwarding (\S+)", line)):
             bindings[current] = m[1]
     return device_rd, bindings
@@ -92,7 +105,9 @@ def loopback_v4(interfaces):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--device", required=True, help="DcimDevice name in Infrahub")
-    ap.add_argument("--host", required=True, help="management address to SSH to")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--host", help="management address to SSH to")
+    source.add_argument("--config-file", help="a saved running configuration to read instead")
     ap.add_argument("--branch", default=os.environ.get("INFRAHUB_BRANCH", "main"))
     ap.add_argument("--device-type", default="cisco_ios", help="netmiko device_type (default cisco_ios)")
     ap.add_argument("--apply", action="store_true", help="write to Infrahub (default: dry run)")
@@ -114,9 +129,13 @@ def main():
     }
     lo = loopback_v4([i for i in sot_ifaces.values()])
 
-    device_rd, bindings = read_device(args.host, args.device_type)
+    if args.config_file:
+        saved = open(args.config_file).read()
+        device_rd, bindings = parse_config(saved, saved)
+    else:
+        device_rd, bindings = read_device(args.host, args.device_type)
     mode = "APPLY" if args.apply else "DRY RUN"
-    print(f"{args.device} ({args.host}) -> branch {args.branch} [{mode}]  loopback {lo}")
+    print(f"{args.device} ({args.host or args.config_file}) -> branch {args.branch} [{mode}]  loopback {lo}")
 
     for vrf_name in sorted(device_rd):
         vrf = sot_vrfs.get(vrf_name)
