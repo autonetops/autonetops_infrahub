@@ -5,7 +5,8 @@
 # not to the VRF.
 #
 #   IpamVRF            the service: name, vrf_id, import/export route targets
-#     └── IpamVRFRouteDistinguisher   one per PE carrying the VRF: route_distinguisher, interfaces
+#     └── IpamVRFRouteDistinguisher   one per PE carrying the VRF: route_distinguisher, interfaces,
+#           │               bgp_redistribute (what this PE originates into the VRF's BGP table)
 #           ├── device      DcimGenericDevice (the PE)
 #           └── interfaces  InterfaceLayer3 - the routed attachment points only
 #                           (SVI, sub-interface, routed port, tunnel). A switchport
@@ -75,6 +76,12 @@ nodes:
         kind: Text
         optional: true
         order_weight: 1200
+      - name: bgp_redistribute
+        kind: List
+        label: BGP Redistribute
+        description: "Routes of this VRF the PE puts into BGP: static, connected, ospf."
+        optional: true
+        order_weight: 1250
     relationships:
       - name: vrf
         peer: IpamVRF

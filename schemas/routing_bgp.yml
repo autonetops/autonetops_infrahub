@@ -1,0 +1,466 @@
+---
+# yaml-language-server: $schema=https://schema.infrahub.app/infrahub/schema/latest.json
+#
+# BGP as it is configured on a device.
+#
+#   DcimDevice                 asn, bgp_keepalive / bgp_hold_time, bgp_redistribute
+#     ├── RoutingBGPPeerGroup  settings several neighbors share (IOS peer-group,
+#     │                        IOS-XR neighbor-group, SR Linux group)
+#     └── RoutingBGPSession    one neighbor: remote_ip, remote_as, peer_group,
+#                              update_source, vrf, afi_safis, ...
+#   IpamVRFRouteDistinguisher  the VRF on one PE: its RD and what that PE
+#                              redistributes into the VRF (schemas/ipam_vrf.yml)
+#   RoutingPolicyBGP           a route map or prefix list a neighbor names;
+#                              its statements are not modelled
+#
+# The kinds are the schema-library "routing" + "routing_bgp" ones, which were
+# loaded by hand and held no object. They are declared here in full, changed so
+# that they can hold what the bootcamp routers run and an MPLS L3VPN overlay:
+#
+# * A neighbor belongs to ONE device (device is its parent) and is known by
+#   that device and the neighbor's address. `description` was the unique key
+#   of every protocol object; it is now the free text written to the device.
+# * `vrf` is optional: empty is the global routing table.
+# * A peer group name is unique per device, not network-wide (every route
+#   reflector has an EDGE-RR-CLIENT).
+# * `afi_safis` says which address families the neighbor is activated in:
+#   ipv4-unicast, ipv6-unicast, vpn-ipv4, vpn-ipv6 (the vocabulary of
+#   IntentRoutingContract.afi_safis). Empty means ipv4-unicast.
+# * `update_source` is the interface the session is sourced from, and
+#   `peer_group` the group it takes settings from. Both must be on the same
+#   device as the neighbor (common_parent).
+# * `password` is never the secret. It holds a `{{vault:<path>#<field>}}`
+#   reference that dbcli resolves when it sends the line.
+# * What a neighbor does not set it takes from its peer group.
+#
+# One set of settings per neighbor: send_community, route_reflector_client,
+# maximum_routes and the policies apply to every family in afi_safis. A
+# neighbor that needs a different policy per family is not expressible.
+#
+# Removed, because nothing renders them: session_type (it follows from the two
+# AS numbers), local_as, local_ip (see update_source), local_pref,
+# import_policies / export_policies as free text, and the peer group's
+# address_family, bfd_enabled, ebgp_multihop and peer_group_type.
+#
+# Rendered by transforms/bgp.py into: ios-configuration (Cisco IOS / IOS-XE)
+# and device-configuration (Arista EOS, Cisco IOS-XR, Nokia SR Linux).
+version: "1.0"
+
+generics:
+  - name: Protocol
+    namespace: Routing
+    label: Protocol
+    description: Generic protocol model for routing protocols
+    icon: carbon:router
+    include_in_menu: false
+    human_friendly_id: []
+    uniqueness_constraints: []
+    attributes:
+      - name: description
+        kind: Text
+        optional: true
+        unique: false
+        description: Free text. On a BGP neighbor or peer group it is written to the device.
+        order_weight: 1100
+      - name: status
+        kind: Dropdown
+        optional: false
+        default_value: active
+        description: Only active objects are rendered into configuration artifacts.
+        choices:
+          - name: active
+            label: Active
+            description: Configuration is active and operational.
+            color: "#a9cce3"
+          - name: disabled
+            label: Disabled
+            description: Configuration has been disabled.
+            color: "#d3d3d3"
+          - name: deleted
+            label: Deleted
+            description: Configuration has been deleted.
+            color: "#fad7a0"
+        order_weight: 1150
+    relationships:
+      - name: device
+        peer: DcimDevice
+        kind: Parent
+        cardinality: one
+        optional: false
+        identifier: dcimdevice__routingprotocol
+        order_weight: 1050
+      - name: vrf
+        peer: IpamVRF
+        label: VRF
+        description: Empty is the global routing table.
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: ipamvrf__routingprotocol
+        order_weight: 1075
+
+nodes:
+  - name: BGPPeerGroup
+    namespace: Routing
+    label: BGP Peer Group
+    description: Settings several BGP neighbors of one device share
+    icon: mdi:view-grid-plus-outline
+    include_in_menu: false
+    menu_placement: RoutingBGPSession
+    inherit_from:
+      - RoutingProtocol
+    human_friendly_id:
+      - device__name__value
+      - name__value
+    uniqueness_constraints:
+      - [device, name__value]
+    order_by:
+      - device__name__value
+      - name__value
+    display_label: "{{ name__value }}"
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+        unique: false
+        description: Name of the group on the device. Unique per device.
+        regex: '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+        order_weight: 1000
+      - name: description
+        kind: Text
+        optional: true
+        description: Free text, written to the device as the group's description.
+        order_weight: 1100
+      - name: afi_safis
+        kind: List
+        label: Address Families
+        description: "Families its members are activated in: ipv4-unicast, ipv6-unicast, vpn-ipv4, vpn-ipv6."
+        optional: true
+        order_weight: 1200
+      - name: send_community
+        kind: Checkbox
+        label: Send Community
+        description: Send standard communities to the members.
+        optional: true
+        default_value: false
+        order_weight: 1500
+      - name: send_community_extended
+        kind: Checkbox
+        label: Send Community Extended
+        description: Send extended communities (route targets) to the members.
+        optional: true
+        default_value: false
+        order_weight: 1510
+      - name: route_reflector_client
+        kind: Checkbox
+        label: Route Reflector Client
+        description: The members are route reflector clients of this device.
+        optional: true
+        default_value: false
+        order_weight: 1520
+      - name: maximum_routes
+        kind: Number
+        label: Maximum Routes
+        description: Most prefixes accepted from a member, per address family.
+        optional: true
+        order_weight: 1530
+      - name: password
+        kind: Text
+        label: Password Reference
+        description: "Never the secret: a {{vault:<path>#<field>}} reference resolved when the line is sent."
+        optional: true
+        regex: '^\{\{vault:[A-Za-z0-9_./-]+#[A-Za-z0-9_.-]+\}\}$'
+        order_weight: 1600
+      - name: local_pref
+        kind: Number
+        state: absent
+      - name: address_family
+        kind: Dropdown
+        state: absent
+        choices:   # a Dropdown is not accepted without them, even to remove it
+          - name: ipv4
+      - name: bfd_enabled
+        kind: Checkbox
+        state: absent
+      - name: ebgp_multihop
+        kind: Number
+        state: absent
+      - name: peer_group_type
+        kind: Dropdown
+        state: absent
+        choices:
+          - name: CUSTOM
+    relationships:
+      - name: remote_as
+        peer: RoutingAutonomousSystem
+        label: Remote AS
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: bgppeergroup__remote_as
+        order_weight: 1300
+      - name: update_source
+        peer: DcimInterface
+        label: Update Source
+        description: Interface of this device the sessions are sourced from.
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: bgppeergroup__update_source
+        common_parent: device
+        order_weight: 1350
+      - name: import_routing_policies
+        peer: RoutingPolicyBGP
+        label: Import Routing Policies
+        description: Applied to routes received from the members.
+        kind: Generic
+        cardinality: many
+        optional: true
+        identifier: bgp__import_policies
+        order_weight: 1700
+      - name: export_routing_policies
+        peer: RoutingPolicyBGP
+        label: Export Routing Policies
+        description: Applied to routes sent to the members.
+        kind: Generic
+        cardinality: many
+        optional: true
+        identifier: bgp__export_policies
+        order_weight: 1750
+      - name: sessions
+        peer: RoutingBGPSession
+        label: Members
+        kind: Generic
+        cardinality: many
+        optional: true
+        identifier: routingbgppeergroup__routingbgpsession
+        order_weight: 1800
+      - name: local_as
+        peer: RoutingAutonomousSystem
+        identifier: bgppeergroup__local_as
+        state: absent
+
+  - name: BGPSession
+    namespace: Routing
+    label: BGP Session
+    description: One BGP neighbor as it is configured on one device
+    icon: mdi:router
+    include_in_menu: true
+    inherit_from:
+      - RoutingProtocol
+    human_friendly_id:
+      - device__name__value
+      - remote_ip__address__value
+    uniqueness_constraints:
+      - [device, remote_ip]
+    order_by:
+      - device__name__value
+      - remote_ip__address__value
+    display_label: "{{ device__name__value }} > {{ remote_ip__address__value }}"
+    attributes:
+      - name: role
+        kind: Dropdown
+        optional: true
+        description: What the session is for. Not rendered.
+        choices:
+          - name: backbone
+            label: Backbone
+            description: Provide main data routes.
+            color: "#e6e6fa"
+          - name: upstream
+            label: Upstream
+            description: Connect to Internet service provider.
+            color: "#e6e6fa"
+          - name: peering
+            label: Peering
+            description: Connect with other networks via IX.
+            color: "#e6e6fa"
+          - name: customer
+            label: Customer
+            description: Provider edge to customer edge.
+            color: "#e6e6fa"
+        order_weight: 1600
+      - name: afi_safis
+        kind: List
+        label: Address Families
+        description: "Families the neighbor is activated in: ipv4-unicast, ipv6-unicast, vpn-ipv4, vpn-ipv6."
+        optional: true
+        order_weight: 1200
+      - name: send_community
+        kind: Checkbox
+        label: Send Community
+        description: Send standard communities to the neighbor.
+        optional: true
+        default_value: false
+        order_weight: 1500
+      - name: send_community_extended
+        kind: Checkbox
+        label: Send Community Extended
+        description: Send extended communities (route targets) to the neighbor.
+        optional: true
+        default_value: false
+        order_weight: 1510
+      - name: route_reflector_client
+        kind: Checkbox
+        label: Route Reflector Client
+        description: The neighbor is a route reflector client of this device.
+        optional: true
+        default_value: false
+        order_weight: 1520
+      - name: maximum_routes
+        kind: Number
+        label: Maximum Routes
+        description: Most prefixes accepted from the neighbor, per address family.
+        optional: true
+        order_weight: 1530
+      - name: password
+        kind: Text
+        label: Password Reference
+        description: "Never the secret: a {{vault:<path>#<field>}} reference resolved when the line is sent."
+        optional: true
+        regex: '^\{\{vault:[A-Za-z0-9_./-]+#[A-Za-z0-9_.-]+\}\}$'
+        order_weight: 1610
+      - name: session_type
+        kind: Text
+        state: absent
+      - name: local_pref
+        kind: Number
+        state: absent
+      - name: import_policies
+        kind: Text
+        state: absent
+      - name: export_policies
+        kind: Text
+        state: absent
+    relationships:
+      # The session used to carry its own optional `device`; it now takes the
+      # generic's parent relationship like the peer group does.
+      - name: device
+        peer: DcimDevice
+        identifier: dcimdevice__routingbgpsession
+        state: absent
+      - name: remote_ip
+        peer: IpamIPAddress
+        label: Remote IP
+        description: The neighbor's address.
+        kind: Attribute
+        cardinality: one
+        optional: false
+        identifier: bgpsession__remote_ip
+        order_weight: 1000
+      - name: remote_as
+        peer: RoutingAutonomousSystem
+        label: Remote AS
+        description: Empty when the peer group sets it.
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: bgpsession__remote_as
+        order_weight: 1010
+      - name: peer_group
+        peer: RoutingBGPPeerGroup
+        label: Peer Group
+        description: Group of the same device this neighbor takes its settings from.
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: routingbgppeergroup__routingbgpsession
+        common_parent: device
+        order_weight: 1300
+      - name: update_source
+        peer: DcimInterface
+        label: Update Source
+        description: Interface of this device the session is sourced from.
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: bgpsession__update_source
+        common_parent: device
+        order_weight: 1350
+      - name: peer_session
+        peer: RoutingBGPSession
+        label: Peer Session
+        description: The same session as the device at the other end holds it.
+        kind: Attribute
+        cardinality: one
+        optional: true
+        identifier: routingbgpsession__routingbgpsession
+        order_weight: 1400
+      - name: import_routing_policies
+        peer: RoutingPolicyBGP
+        label: Import Routing Policies
+        description: Applied to routes received from the neighbor.
+        kind: Generic
+        cardinality: many
+        optional: true
+        identifier: bgpsession__import_policies
+        order_weight: 1700
+      - name: export_routing_policies
+        peer: RoutingPolicyBGP
+        label: Export Routing Policies
+        description: Applied to routes sent to the neighbor.
+        kind: Generic
+        cardinality: many
+        optional: true
+        identifier: bgpsession__export_policies
+        order_weight: 1750
+      - name: local_ip
+        peer: IpamIPAddress
+        identifier: bgpsession__local_ip
+        state: absent
+      - name: local_as
+        peer: RoutingAutonomousSystem
+        identifier: bgpsession__local_as
+        state: absent
+
+extensions:
+  nodes:
+    - kind: RoutingPolicyBGP
+      attributes:
+        - name: filter_type
+          kind: Dropdown
+          label: Filter Type
+          description: What the name stands for on a device. A prefix list is attached as one where the platform can.
+          optional: false
+          default_value: route-map
+          choices:
+            - name: route-map
+              label: Route map / routing policy
+              description: A route map (IOS, EOS), a route policy (IOS-XR) or a routing policy (SR Linux).
+              color: "#a9cce3"
+            - name: prefix-list
+              label: Prefix list
+              description: A prefix list used directly as the neighbor's filter (IOS, EOS).
+              color: "#f9e79f"
+          order_weight: 1250
+    - kind: DcimDevice
+      attributes:
+        - name: bgp_keepalive
+          kind: Number
+          label: BGP Keepalive
+          description: Seconds between keepalives, for every neighbor. Set together with the hold time.
+          optional: true
+          order_weight: 5010
+        - name: bgp_hold_time
+          kind: Number
+          label: BGP Hold Time
+          description: Seconds without a keepalive before a neighbor is declared down.
+          optional: true
+          order_weight: 5020
+        - name: bgp_redistribute
+          kind: List
+          label: BGP Redistribute
+          description: "Routes of the global table this device puts into BGP: static, connected, ospf."
+          optional: true
+          order_weight: 5030
+      relationships:
+        # BGP sessions and peer groups of the device, in one list: both reach
+        # the device through the generic's relationship.
+        - name: routing_protocols
+          peer: RoutingProtocol
+          label: Routing Protocols
+          kind: Component
+          cardinality: many
+          optional: true
+          identifier: dcimdevice__routingprotocol
+          order_weight: 5100
