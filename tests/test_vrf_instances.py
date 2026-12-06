@@ -206,8 +206,16 @@ def _device():
 
 
 def test_parse_instances():
+    # the record also carries the service's route targets and what the PE
+    # redistributes into the VRF (none set here)
     assert _device()["vrf_instances"] == {
-        "s100": {"rd": "10.255.0.1:100", "interfaces": {"Vlan100", "Ethernet3.183"}},
+        "s100": {
+            "rd": "10.255.0.1:100",
+            "interfaces": {"Vlan100", "Ethernet3.183"},
+            "import_rt": None,
+            "export_rt": None,
+            "redistribute": [],
+        },
     }
 
 

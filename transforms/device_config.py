@@ -10,9 +10,18 @@ Renderer selection is data-driven: adding a vendor means adding one
 render function and one platform record in the SoT - the schema, the
 checks and every other renderer stay untouched.
 
-Registered renderers: IOS-XE, EOS, SR Linux, Junos, FRR. Which *shape* a
-renderer emits (provider edge vs customer edge) also follows from the
-contract graph rather than from a flag on the device.
+Registered renderers: IOS-XE, EOS, SR Linux, IOS-XR, Junos, FRR. Which
+*shape* a renderer emits (provider edge vs customer edge) also follows from
+the contract graph rather than from a flag on the device.
+
+BGP has a second source besides the contracts: the RoutingBGPSession and
+RoutingBGPPeerGroup objects of the device (schemas/routing_bgp.yml), read by
+transforms/bgp.py and spelled per platform. They hold a session no contract
+describes - the vpn-ipv4 overlay between the PEs and their route reflector,
+a PE-CE session in a VRF - together with the VRFs the device carries
+(IpamVRFRouteDistinguisher). EOS, IOS-XE, SR Linux and IOS-XR render them;
+IOS-XR renders nothing else, it has no contract-derived shape. A neighbor
+named by both sources fails the artifact.
 
 ``core-rr-01`` was a vJunos router until the lab had to run on hosts
 without CPU virtualization; it is SR Linux now. Nothing in the intent
@@ -32,6 +41,7 @@ from infrahub_sdk.transforms import InfrahubTransform
 # sibling import that works under Infrahub's loader and the orchestrator's
 # spec_from_file_location loader alike
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import bgp  # noqa: E402
 import topology  # noqa: E402
 
 LOOPBACK_PREFIXES = ("loopback", "system", "lo")
@@ -134,8 +144,11 @@ def parse_device(data):
         })
     asn = _node(node.get("asn"))
     primary = _node(node.get("primary_address"))
+    vrf_instances = parse_vrf_instances(node)
     return {
-        "vrf_instances": parse_vrf_instances(node),
+        "vrf_instances": vrf_instances,
+        # the device's BGP session / peer group objects, platform-neutral
+        "bgp": bgp.parse(node, interfaces, vrf_instances),
         "name": _v(node["name"]),
         "role": _v(node.get("role")),
         # the out-of-band management address (CIDR) - not an interface in
@@ -154,7 +167,10 @@ def parse_device(data):
 def parse_vrf_instances(node):
     """This PE's IpamVRFRouteDistinguisher per VRF name: its own RD plus its routed
     attachment interfaces (each gets ``vrf forwarding``). Members are L3
-    only - checks/vrf_instance_integrity.py rejects switchports."""
+    only - checks/vrf_instance_integrity.py rejects switchports.
+
+    With it: the route targets of the VRF (they are the service's, the same
+    on every PE) and what this PE redistributes into the VRF's BGP table."""
     instances = {}
     for inst in _edges(node.get("vrf_instances")):
         vrf = _node(inst.get("vrf"))
@@ -163,6 +179,9 @@ def parse_vrf_instances(node):
         instances[_v(vrf["name"])] = {
             "rd": _v(inst.get("route_distinguisher")),
             "interfaces": {_v(i["name"]) for i in _edges(inst.get("interfaces"))},
+            "import_rt": _v((_node(vrf.get("import_rt")) or {}).get("name")),
+            "export_rt": _v((_node(vrf.get("export_rt")) or {}).get("name")),
+            "redistribute": _v(inst.get("bgp_redistribute")) or [],
         }
     return instances
 
@@ -427,6 +446,25 @@ def _wildcard(prefix):
 # Renderers - one per platform, freely replaceable
 # --------------------------------------------------------------------------
 
+def _contract_owns_bgp(device, owner):
+    """One source of BGP per device where a contract shape writes the whole
+    BGP block: session objects next to it would be left out without a word."""
+    if (device["bgp"] or {}).get("configured"):
+        raise ValueError(
+            f"{device['name']}: its BGP is compiled from {owner} and it also has BGP session "
+            f"objects - keep one"
+        )
+
+
+def _no_bgp_objects(device, platform):
+    """Platforms whose renderer reads contracts only."""
+    if (device["bgp"] or {}).get("configured"):
+        raise ValueError(
+            f"{device['name']}: BGP session objects are not rendered for {platform} - "
+            f"describe its BGP with a routing contract"
+        )
+
+
 def render_cisco_iosxe(device, contracts, policies):
     """IOS-XE has three shapes in this lab.
 
@@ -439,8 +477,10 @@ def render_cisco_iosxe(device, contracts, policies):
     7220 IXR chassis has no MPLS, and nothing in the intent model changed.
     """
     if is_route_reflector(device, contracts):
+        _contract_owns_bgp(device, "a core contract")
         return _iosxe_route_reflector(device, contracts)
     if is_customer_side(device, contracts):
+        _contract_owns_bgp(device, "a customer-edge contract")
         return _iosxe_customer_edge(device, contracts)
     return _iosxe_provider_edge(device, contracts, policies)
 
@@ -650,10 +690,15 @@ def _iosxe_provider_edge(device, contracts, policies):
     for policy in policies:
         lines += _iosxe_acl(policy)
 
-    # BGP
+    # BGP: the device's session objects first (they open the block and name
+    # its neighbors), then what the contracts add
     lo = loopback_ip(device["interfaces"])
-    lines.append(f"router bgp {device['asn']}")
-    lines.append(f" bgp router-id {lo}")
+    modelled = bgp.ios_lines(device["bgp"])
+    if modelled:
+        lines += modelled
+    else:
+        lines.append(f"router bgp {device['asn']}")
+        lines.append(f" bgp router-id {lo}")
 
     # iBGP vpnv4 to route reflector(s) - derived from the core contract
     for c in contracts:
@@ -840,7 +885,39 @@ def eos_view(device, contracts, policies):
                 }
                 for session in edge_sessions(device, c, "pe_devices")
             ],
+            "lines": [],
         })
+
+    # The device's own BGP objects and VRF records. A VRF this PE carries
+    # exists on it whether or not a contract attaches a customer to it.
+    modelled = bgp.eos_lines(device["bgp"])
+    derived = {rr["ip"] for rr in rr_neighbors} | {s["ip"] for s in peering_sessions}
+    derived |= {n["ip"] for vrf in bgp_vrfs for n in vrf["neighbors"]}
+    for table in (device["bgp"] or {}).get("tables", []):
+        for neighbor in table["neighbors"]:
+            if neighbor["address"] in derived:
+                raise ValueError(
+                    f"{device['name']}: neighbor {neighbor['address']} comes from a routing contract "
+                    f"and from a BGP session object - keep one"
+                )
+    by_name = {vrf["name"]: vrf for vrf in bgp_vrfs}
+    for vrf_name in sorted(set(device["vrf_instances"]) | set(modelled["vrfs"])):
+        inst = device["vrf_instances"].get(vrf_name) or {}
+        if vrf_name not in by_name:
+            if not (inst.get("rd") or vrf_name in modelled["vrfs"]):
+                continue
+            by_name[vrf_name] = {
+                "name": vrf_name,
+                "rd": inst.get("rd"),
+                "import_rt": bgp.route_target(inst.get("import_rt")),
+                "export_rt": bgp.route_target(inst.get("export_rt")),
+                "neighbors": [],
+                "lines": [],
+            }
+            bgp_vrfs.append(by_name[vrf_name])
+        by_name[vrf_name]["lines"] = modelled["vrfs"].get(vrf_name, [])
+    vrf_names = [c["vrf"]["name"] for c in my_edge]
+    vrf_names += [n for n in sorted(set(device["vrf_instances"]) | set(modelled["vrfs"])) if n not in vrf_names]
 
     edge_policies = [
         {
@@ -879,7 +956,7 @@ def eos_view(device, contracts, policies):
             "address": device.get("primary_address"),
             "gateway": mgmt_gateway(device.get("primary_address")),
         },
-        "vrfs": [c["vrf"]["name"] for c in my_edge],
+        "vrfs": vrf_names,
         "interfaces": interfaces,
         "router_id": lo,
         "acls": [
@@ -895,6 +972,7 @@ def eos_view(device, contracts, policies):
             "asn": device["asn"],
             "rr_neighbors": rr_neighbors,
             "peering_sessions": peering_sessions,
+            "lines": modelled["global"],
             "vrfs": bgp_vrfs,
         },
         "edge_policies": edge_policies,
@@ -930,6 +1008,7 @@ def _eos_acl_entries(policy):
 
 
 def render_juniper_junos(device, contracts, policies):
+    _no_bgp_objects(device, "Junos")
     lo_iface = loopback_iface(device["interfaces"])
     lo_name = lo_iface["name"] if lo_iface else "lo0"
     lo = loopback_ip(device["interfaces"])
@@ -995,12 +1074,17 @@ def render_juniper_junos(device, contracts, policies):
 
 
 def render_nokia_srlinux(device, contracts, policies):
-    """SR Linux has two shapes in this lab.
+    """SR Linux has three shapes in this lab.
 
     Customer edge: eBGP to the PE, advertising exactly the prefixes the
     contract authorizes. Route reflector: an OSPF/LDP core underlay plus a
     vpn-ipv4 reflector session per client. Which one is rendered follows
     from the contract graph, not from a flag on the device.
+
+    A device no routing contract names gets neither: its interfaces, and
+    the BGP its own session objects describe (``_srl_modelled``). That is
+    how the customer edges run today - their eBGP session to the PE is a
+    RoutingBGPSession, not a contract.
 
     ``core-rr-01`` used to be the reflector here, until the lab had to run
     on a host without a Nokia chassis license: the free 7220 IXR image has
@@ -1011,8 +1095,25 @@ def render_nokia_srlinux(device, contracts, policies):
     one field in the SoT and nothing here.
     """
     if is_customer_side(device, contracts):
+        _contract_owns_bgp(device, "a customer-edge contract")
         return _srl_customer_edge(device, contracts)
-    return _srl_route_reflector(device, contracts, policies)
+    if is_route_reflector(device, contracts):
+        _contract_owns_bgp(device, "a core contract")
+        return _srl_route_reflector(device, contracts, policies)
+    return _srl_modelled(device)
+
+
+def _srl_modelled(device):
+    """SR Linux device outside every routing contract: interfaces, the
+    default network-instance, and BGP as its session objects describe it
+    (transforms/bgp.py). No IGP and no LDP: nothing asks for them."""
+    lines = [
+        "# Compiled by InfraHub - intent artifact, do not hand-edit",
+        "# Apply with: sr_cli --candidate-mode < this file, then `commit stay`",
+    ]
+    lines += _srl_interfaces_and_netinst(device)
+    lines += bgp.srlinux_lines(device["bgp"], router_id=_srl_router_id(device))
+    return "\n".join(lines) + "\n"
 
 
 def _srl_interfaces_and_netinst(device):
@@ -1265,7 +1366,46 @@ def _srl_route_reflector(device, contracts, policies):
     return "\n".join(lines) + "\n"
 
 
+def render_cisco_iosxr(device, contracts, policies):
+    """Cisco IOS-XR: Python decides, ``templates/cisco_iosxr.j2`` spells it.
+
+    The underlay follows the same rule as on every other platform (area 0
+    on the core links and the loopback, LDP only where the device type
+    claims ``mpls``). BGP is what the device's session objects say and
+    nothing else: IOS-XR has no contract-derived shape, so a route
+    reflector here is a peer group of clients, not a ``core`` contract.
+    """
+    lo = loopback_ip(device["interfaces"])
+    interfaces, ospf, core = [], [], []
+    for iface in device["interfaces"]:
+        if not iface["ips"]:
+            continue
+        addr = ipaddress.ip_interface(iface["ips"][0])
+        name = iface["name"]
+        is_loopback = name.lower().startswith(LOOPBACK_PREFIXES)
+        interfaces.append({
+            "name": name,
+            "description": iface["description"],
+            "vrf": interface_vrf(device, iface, {}),
+            "address": f"{addr.ip} {addr.netmask}",
+        })
+        if is_loopback:
+            ospf.append({"name": name, "passive": True})
+        elif iface["role"] == "core":
+            ospf.append({"name": name, "passive": False})
+            core.append(name)
+    return render_template("cisco_iosxr.j2", {
+        "hostname": device["name"],
+        "interfaces": interfaces,
+        "router_id": lo,
+        "ospf": ospf if lo else [],
+        "ldp": core if "mpls" in device["capabilities"] else [],
+        "bgp": bgp.iosxr_lines(device["bgp"]),
+    })
+
+
 def render_frr(device, contracts, policies):
+    _no_bgp_objects(device, "FRR")
     lines = [
         "! Compiled by InfraHub - intent artifact, do not hand-edit",
         "frr defaults traditional",
@@ -1327,6 +1467,9 @@ RENDERERS = {
     "cisco_iosxe": render_cisco_iosxe,
     "arista_eos": render_arista_eos,
     "nokia_srlinux": render_nokia_srlinux,
+    # the SoT spells this platform "IOSXR"; the netmiko-style name works too
+    "IOSXR": render_cisco_iosxr,
+    "cisco_iosxr": render_cisco_iosxr,
     "juniper_junos": render_juniper_junos,
     "frr": render_frr,
 }

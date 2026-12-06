@@ -115,11 +115,24 @@ router bgp {{ bgp.asn }}
   neighbor {{ s.ip }} activate
  !
 {% endfor %}
+{# ---- the device's BGP session objects (transforms/bgp.py) ---- #}
+{% for line in bgp.lines %}
+ {{ line }}
+{% endfor %}
+{% if bgp.lines %}
+ !
+{% endif %}
 {% for vrf in bgp.vrfs %}
  vrf {{ vrf.name }}
+{% if vrf.rd %}
   rd {{ vrf.rd }}
+{% endif %}
+{% if vrf.import_rt %}
   route-target import vpn-ipv4 {{ vrf.import_rt }}
+{% endif %}
+{% if vrf.export_rt %}
   route-target export vpn-ipv4 {{ vrf.export_rt }}
+{% endif %}
 {% for n in vrf.neighbors %}
   neighbor {{ n.ip }} remote-as {{ n.remote_as }}
   neighbor {{ n.ip }} send-community
@@ -127,6 +140,9 @@ router bgp {{ bgp.asn }}
 {% if n.max_routes %}
   neighbor {{ n.ip }} maximum-routes {{ n.max_routes }}
 {% endif %}
+{% endfor %}
+{% for line in vrf.lines %}
+  {{ line }}
 {% endfor %}
  !
 {% endfor %}

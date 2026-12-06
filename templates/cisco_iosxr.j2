@@ -1,0 +1,53 @@
+{#-
+  Cisco IOS-XR device configuration - the syntax half of render_cisco_iosxr
+  (transforms/device_config.py).
+
+  Lines are written the way IOS-XR prints its running configuration, one
+  space of indentation per level: a device can be compared with this text,
+  and only the lines a change adds are sent (`commit` makes them take
+  effect). It is not a complete configuration: the management plane, users
+  and the static route to the management network stay as they are.
+-#}
+! Compiled by InfraHub - intent artifact, do not hand-edit
+hostname {{ hostname }}
+!
+{% for iface in interfaces %}
+interface {{ iface.name }}
+{% if iface.description %}
+ description {{ iface.description }}
+{% endif %}
+{% if iface.vrf %}
+ vrf {{ iface.vrf }}
+{% endif %}
+ ipv4 address {{ iface.address }}
+!
+{% endfor %}
+{% if ospf %}
+router ospf 1
+ router-id {{ router_id }}
+ area 0.0.0.0
+{% for iface in ospf %}
+  interface {{ iface.name }}
+{% if iface.passive %}
+   passive enable
+{% endif %}
+  !
+{% endfor %}
+ !
+!
+{% endif %}
+{% if ldp %}
+mpls ldp
+ router-id {{ router_id }}
+{% for name in ldp %}
+ interface {{ name }}
+ !
+{% endfor %}
+!
+{% endif %}
+{% for line in bgp %}
+{{ line }}
+{% endfor %}
+{% if bgp %}
+!
+{% endif %}
