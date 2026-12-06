@@ -157,7 +157,8 @@ def parse(device, interfaces, vrf_instances=None):
     """The device's BGP as every renderer reads it, or None when it has no
     BGP object and no AS.
 
-    ``device`` is the DcimDevice node of the query, ``interfaces`` its
+    ``device`` is the DcimDevice node of the query (with ``bgp_peer_groups``
+    and ``bgp_sessions``), ``interfaces`` its
     interfaces as ``{"name", "ips"}``, ``vrf_instances`` its
     IpamVRFRouteDistinguisher records by VRF name
     (``{"rd", "import_rt", "export_rt", "redistribute"}``).
@@ -167,18 +168,18 @@ def parse(device, interfaces, vrf_instances=None):
     asn = _v(asn_node["asn"]) if asn_node else None
     vrf_instances = vrf_instances or {}
 
-    groups, sessions = {}, []
-    for node in _edges(device.get("routing_protocols")):
-        if (_v(node.get("status")) or "active") != "active":
-            continue
-        vrf = _node(node.get("vrf"))
-        vrf = _v(vrf["name"]) if vrf else None
-        if node["__typename"] == "RoutingBGPPeerGroup":
-            group = _settings(node, f"{name}: peer group {_v(node['name'])}")
-            group.update({"name": _v(node["name"]), "vrf": vrf})
-            groups[group["name"]] = group
-        elif node["__typename"] == "RoutingBGPSession":
-            sessions.append((node, vrf))
+    def active(rel):
+        for node in _edges(device.get(rel)):
+            if (_v(node.get("status")) or "active") == "active":
+                vrf = _node(node.get("vrf"))
+                yield node, _v(vrf["name"]) if vrf else None
+
+    groups = {}
+    for node, vrf in active("bgp_peer_groups"):
+        group = _settings(node, f"{name}: peer group {_v(node['name'])}")
+        group.update({"name": _v(node["name"]), "vrf": vrf})
+        groups[group["name"]] = group
+    sessions = list(active("bgp_sessions"))
 
     keepalive, hold_time = _v(device.get("bgp_keepalive")), _v(device.get("bgp_hold_time"))
     if bool(keepalive) != bool(hold_time):
@@ -226,6 +227,12 @@ def parse(device, interfaces, vrf_instances=None):
         where = f"{name}: neighbor {address}"
         own = _settings(node, where)
         group_node = _node(node.get("peer_group"))
+        # The schema cannot tie a session's peer group and update source to
+        # the session's device (schemas/routing_bgp.yml), so it is checked here.
+        for label, peer in (("peer group", group_node), ("update source", _node(node.get("update_source")))):
+            owner = _node((peer or {}).get("device"))
+            if owner and _v(owner["name"]) != name:
+                raise ValueError(f"{where}: its {label} {_v(peer['name'])} belongs to {_v(owner['name'])}, not to {name}")
         group = None
         if group_node:
             group = groups.get(_v(group_node["name"]))

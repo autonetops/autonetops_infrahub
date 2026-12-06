@@ -159,6 +159,22 @@ def test_what_fails_the_artifact(dev, message):
         bgp.parse(dev, LOOPBACK)
 
 
+def test_a_session_uses_only_what_its_own_device_has():
+    """The schema cannot tie a session's peer group and update source to its
+    device, so the artifact fails when they are another device's."""
+    dev = device("R1", 65000, group("G", remote_as=65001), session("192.0.2.2/31", group="G", group_owner="R2"))
+    with pytest.raises(ValueError, match="its peer group G belongs to R2, not to R1"):
+        bgp.parse(dev, LOOPBACK)
+    dev = device("R1", 65000, session("192.0.2.2/31", remote_as=65001,
+                                      source=interface_ref("Loopback0", "10.9.9.9/32", owner="R2")))
+    with pytest.raises(ValueError, match="its update source Loopback0 belongs to R2, not to R1"):
+        bgp.parse(dev, LOOPBACK)
+    own = device("R1", 65000, group("G", remote_as=65001),
+                 session("192.0.2.2/31", group="G", group_owner="R1",
+                         source=interface_ref("Loopback0", "10.0.0.1/32", owner="R1")))
+    assert bgp.parse(own, LOOPBACK)["tables"][0]["neighbors"][0]["group"] == "G"
+
+
 def test_two_route_maps_in_one_direction_fail():
     dev = device("R", 65000, session("192.0.2.2/31", remote_as=65001, imports=[policy("A"), policy("B")]))
     with pytest.raises(ValueError, match="one route-map per direction"):

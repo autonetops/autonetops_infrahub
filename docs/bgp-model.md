@@ -20,8 +20,8 @@ Schema: `schemas/routing_bgp.yml`, plus one attribute in `schemas/ipam_vrf.yml`.
 | Kind | What it holds |
 | --- | --- |
 | `DcimDevice` | `asn`, `bgp_keepalive` + `bgp_hold_time`, `bgp_redistribute` (global table) |
-| `RoutingBGPPeerGroup` | settings several neighbors of one device share |
-| `RoutingBGPSession` | one neighbor of one device |
+| `RoutingBGPPeerGroup` | settings several neighbors of one device share (`DcimDevice.bgp_peer_groups`) |
+| `RoutingBGPSession` | one neighbor of one device (`DcimDevice.bgp_sessions`) |
 | `IpamVRFRouteDistinguisher` | the VRF on one PE: its RD and `bgp_redistribute` for that VRF |
 | `IpamVRF` | the route targets of the VRF (`import_rt`, `export_rt`) |
 | `RoutingPolicyBGP` | a route map or prefix list a neighbor names, by name only |
@@ -30,7 +30,7 @@ A session and a peer group have the same settings:
 
 | Field | Meaning |
 | --- | --- |
-| `device` | the device the object is configuration of (its parent) |
+| `device` | the device the object is configuration of |
 | `remote_ip` (session) | the neighbor's address, an `IpamIPAddress` |
 | `remote_as` | the neighbor's AS, a `RoutingAutonomousSystem` |
 | `peer_group` (session) | a group of the same device |
@@ -49,9 +49,15 @@ Rules the schema enforces:
 
 - one session per device and neighbor address;
 - a peer group name is unique per device;
-- `peer_group` and `update_source` belong to the same device as the session;
+- a peer group's `update_source` is an interface of the group's device;
 - `password` matches the vault reference format, so a secret typed into it is
   refused.
+
+One rule the schema cannot enforce in Infrahub 1.12: that a session's
+`peer_group` and `update_source` belong to the session's own device. The
+artifact fails when they do not (`transforms/bgp.py`), with a message that
+names both devices. `schemas/routing_bgp.yml` says why at the session's
+`device` relationship.
 
 A neighbor takes what it does not set from its peer group. One set of settings
 applies to every address family of the neighbor: a neighbor that needs a

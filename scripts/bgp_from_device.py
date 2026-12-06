@@ -207,9 +207,8 @@ query ($device: String!) {
     interfaces { edges { node { id name { value }
       ... on InterfaceLayer3 { ip_addresses { edges { node { address { value } ip_namespace { node { id } } } } } } } } }
     vrf_instances { edges { node { id bgp_redistribute { value } vrf { node { id name { value } } } } } }
-    routing_protocols { edges { node { id __typename
-      ... on RoutingBGPPeerGroup { name { value } }
-      ... on RoutingBGPSession { remote_ip { node { address { value } } } } } } }
+    bgp_peer_groups { edges { node { id name { value } } } }
+    bgp_sessions { edges { node { id remote_ip { node { address { value } } } } } }
   } } }
   RoutingAutonomousSystem { edges { node { id asn { value } } } }
   RoutingPolicyBGP { edges { node { id name { value } filter_type { value } policy_type { value } } } }
@@ -241,13 +240,11 @@ class Sot:
         self.instances = {
             e["node"]["vrf"]["node"]["name"]["value"]: e["node"] for e in node["vrf_instances"]["edges"]
         }
-        self.groups, self.sessions = {}, {}
-        for edge in node["routing_protocols"]["edges"]:
-            item = edge["node"]
-            if item["__typename"] == "RoutingBGPPeerGroup":
-                self.groups[item["name"]["value"]] = item["id"]
-            elif item["__typename"] == "RoutingBGPSession":
-                self.sessions[item["remote_ip"]["node"]["address"]["value"].split("/")[0]] = item["id"]
+        self.groups = {e["node"]["name"]["value"]: e["node"]["id"] for e in node["bgp_peer_groups"]["edges"]}
+        self.sessions = {
+            e["node"]["remote_ip"]["node"]["address"]["value"].split("/")[0]: e["node"]["id"]
+            for e in node["bgp_sessions"]["edges"]
+        }
 
     def write(self, kind, op, data, label):
         self.log.append(f"{op.lower():6} {kind:22} {label}")

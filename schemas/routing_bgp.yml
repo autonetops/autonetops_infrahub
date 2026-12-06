@@ -4,10 +4,12 @@
 # BGP as it is configured on a device.
 #
 #   DcimDevice                 asn, bgp_keepalive / bgp_hold_time, bgp_redistribute
-#     ├── RoutingBGPPeerGroup  settings several neighbors share (IOS peer-group,
-#     │                        IOS-XR neighbor-group, SR Linux group)
-#     └── RoutingBGPSession    one neighbor: remote_ip, remote_as, peer_group,
-#                              update_source, vrf, afi_safis, ...
+#     ├── bgp_peer_groups      RoutingBGPPeerGroup: settings several neighbors
+#     │                        share (IOS peer-group, IOS-XR neighbor-group,
+#     │                        SR Linux group)
+#     └── bgp_sessions         RoutingBGPSession: one neighbor - remote_ip,
+#                              remote_as, peer_group, update_source, vrf,
+#                              afi_safis, ...
 #   IpamVRFRouteDistinguisher  the VRF on one PE: its RD and what that PE
 #                              redistributes into the VRF (schemas/ipam_vrf.yml)
 #   RoutingPolicyBGP           a route map or prefix list a neighbor names;
@@ -17,9 +19,9 @@
 # loaded by hand and held no object. They are declared here in full, changed so
 # that they can hold what the bootcamp routers run and an MPLS L3VPN overlay:
 #
-# * A neighbor belongs to ONE device (device is its parent) and is known by
-#   that device and the neighbor's address. `description` was the unique key
-#   of every protocol object; it is now the free text written to the device.
+# * A neighbor belongs to ONE device and is known by that device and the
+#   neighbor's address. `description` was the unique key of every protocol
+#   object; it is now the free text written to the device.
 # * `vrf` is optional: empty is the global routing table.
 # * A peer group name is unique per device, not network-wide (every route
 #   reflector has an EDGE-RR-CLIENT).
@@ -28,7 +30,9 @@
 #   IntentRoutingContract.afi_safis). Empty means ipv4-unicast.
 # * `update_source` is the interface the session is sourced from, and
 #   `peer_group` the group it takes settings from. Both must be on the same
-#   device as the neighbor (common_parent).
+#   device as the neighbor: the schema enforces it for a peer group's update
+#   source (common_parent), transforms/bgp.py for a session (see `device`
+#   under BGPSession for why the schema cannot).
 # * `password` is never the secret. It holds a `{{vault:<path>#<field>}}`
 #   reference that dbcli resolves when it sends the line.
 # * What a neighbor does not set it takes from its peer group.
@@ -333,12 +337,21 @@ nodes:
         kind: Text
         state: absent
     relationships:
-      # The session used to carry its own optional `device`; it now takes the
-      # generic's parent relationship like the peer group does.
+      # The session has always carried its own `device` (optional, kind
+      # Generic) over the generic's parent one. It stays the session's own and
+      # becomes required. It is not turned into the inherited parent: Infrahub
+      # 1.12 refuses to merge a branch that swaps a node's own relationship
+      # for an inherited one of the same name (the old schema relationship is
+      # left without a node and fails the merge's count check). A node may
+      # have one parent only, so the own one cannot be kind Parent either,
+      # and `common_parent` is not available to this kind.
       - name: device
         peer: DcimDevice
+        kind: Attribute
+        cardinality: one
+        optional: false
         identifier: dcimdevice__routingbgpsession
-        state: absent
+        order_weight: 900
       - name: remote_ip
         peer: IpamIPAddress
         label: Remote IP
@@ -365,7 +378,6 @@ nodes:
         cardinality: one
         optional: true
         identifier: routingbgppeergroup__routingbgpsession
-        common_parent: device
         order_weight: 1300
       - name: update_source
         peer: DcimInterface
@@ -375,7 +387,6 @@ nodes:
         cardinality: one
         optional: true
         identifier: bgpsession__update_source
-        common_parent: device
         order_weight: 1350
       - name: peer_session
         peer: RoutingBGPSession
@@ -454,13 +465,22 @@ extensions:
           optional: true
           order_weight: 5030
       relationships:
-        # BGP sessions and peer groups of the device, in one list: both reach
-        # the device through the generic's relationship.
-        - name: routing_protocols
-          peer: RoutingProtocol
-          label: Routing Protocols
+        # the other end of RoutingBGPPeerGroup.device (the generic's parent
+        # relationship) and of RoutingBGPSession.device (the session's own)
+        - name: bgp_peer_groups
+          peer: RoutingBGPPeerGroup
+          label: BGP Peer Groups
           kind: Component
           cardinality: many
           optional: true
           identifier: dcimdevice__routingprotocol
           order_weight: 5100
+        - name: bgp_sessions
+          peer: RoutingBGPSession
+          label: BGP Sessions
+          kind: Generic
+          cardinality: many
+          optional: true
+          identifier: dcimdevice__routingbgpsession
+          on_delete: cascade
+          order_weight: 5110

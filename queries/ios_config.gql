@@ -57,55 +57,61 @@ query ios_config($device: String!) {
           }
         }
         # BGP peer groups and neighbors (schemas/routing_bgp.yml)
-        routing_protocols {
+        bgp_peer_groups {
           edges {
             node {
-              __typename
+              name { value }
               description { value }
               status { value }
               vrf { node { name { value } } }
-              ... on RoutingBGPPeerGroup {
-                name { value }
-                afi_safis { value }
-                send_community { value }
-                send_community_extended { value }
-                route_reflector_client { value }
-                maximum_routes { value }
-                password { value }
-                remote_as { node { asn { value } } }
-                update_source {
-                  node {
-                    name { value }
-                    ... on InterfaceLayer3 { ip_addresses { edges { node { address { value } } } } }
-                  }
+              afi_safis { value }
+              send_community { value }
+              send_community_extended { value }
+              route_reflector_client { value }
+              maximum_routes { value }
+              password { value }
+              remote_as { node { asn { value } } }
+              update_source {
+                node {
+                  name { value }
+                  ... on InterfaceLayer3 { ip_addresses { edges { node { address { value } } } } }
                 }
-                import_routing_policies { edges { node { name { value } filter_type { value } } } }
-                export_routing_policies { edges { node { name { value } filter_type { value } } } }
               }
-              ... on RoutingBGPSession {
-                afi_safis { value }
-                send_community { value }
-                send_community_extended { value }
-                route_reflector_client { value }
-                maximum_routes { value }
-                password { value }
-                remote_ip {
-                  node {
-                    address { value }
-                    interface { node { ... on DcimInterface { device { node { name { value } } } } } }
-                  }
+              import_routing_policies { edges { node { name { value } filter_type { value } } } }
+              export_routing_policies { edges { node { name { value } filter_type { value } } } }
+            }
+          }
+        }
+        bgp_sessions {
+          edges {
+            node {
+              description { value }
+              status { value }
+              vrf { node { name { value } } }
+              afi_safis { value }
+              send_community { value }
+              send_community_extended { value }
+              route_reflector_client { value }
+              maximum_routes { value }
+              password { value }
+              remote_ip {
+                node {
+                  address { value }
+                  interface { node { ... on DcimInterface { device { node { name { value } } } } } }
                 }
-                remote_as { node { asn { value } } }
-                peer_group { node { name { value } } }
-                update_source {
-                  node {
-                    name { value }
-                    ... on InterfaceLayer3 { ip_addresses { edges { node { address { value } } } } }
-                  }
-                }
-                import_routing_policies { edges { node { name { value } filter_type { value } } } }
-                export_routing_policies { edges { node { name { value } filter_type { value } } } }
               }
+              remote_as { node { asn { value } } }
+              # both must be of this device: transforms/bgp.py checks their owner
+              peer_group { node { name { value } device { node { name { value } } } } }
+              update_source {
+                node {
+                  name { value }
+                  device { node { name { value } } }
+                  ... on InterfaceLayer3 { ip_addresses { edges { node { address { value } } } } }
+                }
+              }
+              import_routing_policies { edges { node { name { value } filter_type { value } } } }
+              export_routing_policies { edges { node { name { value } filter_type { value } } } }
             }
           }
         }

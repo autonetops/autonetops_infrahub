@@ -1,5 +1,6 @@
 """Query-shaped nodes for the BGP tests: what queries/ios_config.gql and
-queries/device_config.gql return for a device's BGP objects."""
+queries/device_config.gql return for a device's BGP objects
+(``bgp_peer_groups`` and ``bgp_sessions``)."""
 
 
 def v(value):
@@ -18,8 +19,12 @@ def policy(name, kind="route-map"):
     return {"name": v(name), "filter_type": v(kind)}
 
 
-def interface_ref(name, *ips):
-    return node({"name": v(name), "ip_addresses": edges(*[{"address": v(ip)} for ip in ips])})
+def interface_ref(name, *ips, owner=None):
+    """An update source. ``owner``: the device the interface belongs to."""
+    ref = {"name": v(name), "ip_addresses": edges(*[{"address": v(ip)} for ip in ips])}
+    if owner:
+        ref["device"] = node({"name": v(owner)})
+    return node(ref)
 
 
 def _settings(kw):
@@ -41,31 +46,38 @@ def _settings(kw):
 
 
 def group(name, **kw):
-    return {"__typename": "RoutingBGPPeerGroup", "name": v(name), **_settings(kw)}
+    return {"kind": "group", "name": v(name), **_settings(kw)}
 
 
 def session(address, **kw):
     far = kw.get("far")
+    peer_group = node(None)
+    if kw.get("group"):
+        peer_group = node({"name": v(kw["group"])})
+        if kw.get("group_owner"):
+            peer_group["node"]["device"] = node({"name": v(kw["group_owner"])})
     return {
-        "__typename": "RoutingBGPSession",
+        "kind": "session",
         "remote_ip": node({
             "address": v(address),
             "interface": node({"device": node({"name": v(far)})} if far else None),
         }),
-        "peer_group": node({"name": v(kw["group"])}) if kw.get("group") else node(None),
+        "peer_group": peer_group,
         **_settings(kw),
     }
 
 
 def device(name, asn, *protocols, **kw):
-    """A DcimDevice node as the config queries return it."""
+    """A DcimDevice node as the config queries return it. ``protocols`` are
+    its peer groups and sessions, in any order."""
     return {
         "name": v(name),
         "asn": node({"asn": v(asn)}) if asn else node(None),
         "bgp_keepalive": v(kw.get("keepalive")),
         "bgp_hold_time": v(kw.get("hold_time")),
         "bgp_redistribute": v(kw.get("redistribute")),
-        "routing_protocols": edges(*protocols),
+        "bgp_peer_groups": edges(*[p for p in protocols if p["kind"] == "group"]),
+        "bgp_sessions": edges(*[p for p in protocols if p["kind"] == "session"]),
     }
 
 
