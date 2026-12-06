@@ -1,0 +1,59 @@
+{#-
+  Cisco IOS / IOS-XE: what Infrahub holds for one device, in the words of
+  its running configuration (transforms/ios_config.py builds the view).
+
+  One fact per line and nothing derived, so the device can be compared with
+  this text and a change in Infrahub is a change of whole lines. Sections are
+  indented one space per level: the indentation is how a line's section is
+  known when only the changed lines are sent.
+-#}
+! Rendered by Infrahub from the objects of {{ hostname }} - do not hand-edit
+hostname {{ hostname }}
+!
+{% for vrf in vrfs %}
+vrf definition {{ vrf.name }}
+{% if vrf.rd %}
+ rd {{ vrf.rd }}
+{% endif %}
+ !
+ address-family ipv4
+{% if vrf.export_rt %}
+  route-target export {{ vrf.export_rt }}
+{% endif %}
+{% if vrf.import_rt %}
+  route-target import {{ vrf.import_rt }}
+{% endif %}
+ exit-address-family
+!
+{% endfor %}
+{% for iface in interfaces %}
+interface {{ iface.name }}
+{% for note in iface.notes %}
+ ! {{ note }}
+{% endfor %}
+{% if iface.description %}
+ description {{ iface.description }}
+{% endif %}
+{% for line in iface.switchport %}
+ {{ line }}
+{% endfor %}
+{% if iface.mtu %}
+ mtu {{ iface.mtu }}
+{% endif %}
+{% if iface.dot1q %}
+ encapsulation dot1Q {{ iface.dot1q }}
+{% endif %}
+{% if iface.vrf %}
+ vrf forwarding {{ iface.vrf }}
+{% endif %}
+{% if iface.address %}
+ ip address {{ iface.address }}
+{% endif %}
+!
+{% endfor %}
+{% for line in bgp %}
+{{ line }}
+{% endfor %}
+{% if bgp %}
+!
+{% endif %}

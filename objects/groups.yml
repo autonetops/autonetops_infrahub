@@ -15,3 +15,5 @@ spec:
       description: IpamVRF targets of the vrf_rd generator
     - name: firewalls
       description: DcimFirewall targets of the firewall-configuration artifact
+    - name: ios_devices
+      description: DcimDevice targets of the ios-configuration artifact

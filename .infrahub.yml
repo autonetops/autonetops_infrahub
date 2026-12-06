@@ -18,6 +18,8 @@
 #   vrfs                    - IpamVRF nodes whose per-PE route distinguishers the
 #                             vrf_rd generator writes
 #   firewalls               - DcimFirewall nodes (firewall-configuration artifacts)
+#   ios_devices             - Cisco IOS / IOS-XE devices whose configuration is
+#                             rendered from their own objects (ios-configuration)
 
 # SD-WAN disabled 2026-11-18 (schema removed from Infrahub to cut load); uncomment to re-enable.
 schemas:
@@ -26,6 +28,7 @@ schemas:
   - schemas/ipam_vrf.yml
   - schemas/firewall_policy_rule.yml
   - schemas/dcim_firewall.yml
+  - schemas/routing_bgp.yml
 #  - schemas/dcim_bgp.yml
 #   - schemas/sdwan.yml
 
@@ -68,6 +71,8 @@ queries:
     file_path: "queries/vrf_instance_integrity.gql"
   - name: firewall_config
     file_path: "queries/firewall_config.gql"
+  - name: ios_config
+    file_path: "queries/ios_config.gql"
 #   - name: get_sdwan_nac_data
 #     file_path: "queries/sdwan.gql"
 
@@ -140,6 +145,9 @@ python_transforms:
   - name: firewall_config
     class_name: FirewallConfigTransform
     file_path: "transforms/firewall_config.py"
+  - name: ios_config
+    class_name: IosConfigTransform
+    file_path: "transforms/ios_config.py"
 #   - name: sdwan_nac_export
 #     class_name: SdwanNacExport
 #     file_path: "transforms/sdwan_transform.py"
@@ -225,6 +233,19 @@ artifact_definitions:
     content_type: text/plain
     targets: firewalls
     transformation: firewall_config
+    parameters:
+      device: name__value
+
+  # A Cisco IOS / IOS-XE device as Infrahub holds it: hostname, VRFs,
+  # interfaces and BGP (transforms/ios_config.py + templates/cisco_ios.j2),
+  # in the words of its running configuration. For devices that were
+  # configured before Infrahub knew them: docs/bgp-model.md.
+  # Delivered by dbcli rollouts: name it in agents.rollout_artifact_definitions.
+  - name: ios-configuration
+    artifact_name: ios-configuration
+    content_type: text/plain
+    targets: ios_devices
+    transformation: ios_config
     parameters:
       device: name__value
 
