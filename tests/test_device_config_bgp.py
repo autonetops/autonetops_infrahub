@@ -113,11 +113,21 @@ def test_eos_provider_edge_of_an_l3vpn():
     ]
 
 
-def test_eos_vrf_record_alone_renders_the_vrf():
-    """Before any session exists: the PE carries the VRF, so it is configured."""
+def test_eos_vrf_record_alone_makes_the_vrf_and_no_bgp_block():
+    """Before any neighbor exists: the PE carries the VRF, so it is configured.
+    Its RD and route targets live inside `router bgp` on EOS and come with the
+    first thing the VRF does in BGP - so the change that adds a neighbor
+    carries them, whatever the device was sent before."""
     text = render(device("PE-EMEA-01", 65010), "arista_eos", PE_INTERFACES,
-                  vrfs=[vrf_record("CUSTC-PROD", "10.255.0.1:1203", rt="target:65010:1203")])
-    assert "vrf instance CUSTC-PROD" in text
+                  vrfs=[vrf_record("CUSTC-PROD", "10.255.0.1:1203", members=["Ethernet2"], rt="target:65010:1203")])
+    assert "vrf instance CUSTC-PROD" in text and "ip routing vrf CUSTC-PROD" in text
+    assert " vrf CUSTC-PROD" in block(text, "interface Ethernet2")
+    assert block(text, "router bgp 65010") == ["router bgp 65010", " router-id 10.255.0.1"]
+
+
+def test_eos_redistribution_alone_is_bgp_in_the_vrf():
+    text = render(device("PE-EMEA-01", 65010), "arista_eos", PE_INTERFACES, vrfs=[
+        vrf_record("CUSTC-PROD", "10.255.0.1:1203", rt="target:65010:1203", redistribute=["connected"])])
     assert block(text, "router bgp 65010") == [
         "router bgp 65010",
         " router-id 10.255.0.1",
@@ -125,6 +135,7 @@ def test_eos_vrf_record_alone_renders_the_vrf():
         "  rd 10.255.0.1:1203",
         "  route-target import vpn-ipv4 65010:1203",
         "  route-target export vpn-ipv4 65010:1203",
+        "  redistribute connected",
         " !",
     ]
 

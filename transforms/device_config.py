@@ -889,7 +889,11 @@ def eos_view(device, contracts, policies):
         })
 
     # The device's own BGP objects and VRF records. A VRF this PE carries
-    # exists on it whether or not a contract attaches a customer to it.
+    # exists on it (`vrf instance`) whether or not a contract attaches a
+    # customer to it. EOS keeps the RD and the route targets inside
+    # `router bgp`: they are written once the VRF takes part in BGP here, a
+    # neighbor in it or something redistributed into it. A change that adds
+    # the first neighbor then carries everything that neighbor needs.
     modelled = bgp.eos_lines(device["bgp"])
     derived = {rr["ip"] for rr in rr_neighbors} | {s["ip"] for s in peering_sessions}
     derived |= {n["ip"] for vrf in bgp_vrfs for n in vrf["neighbors"]}
@@ -904,7 +908,7 @@ def eos_view(device, contracts, policies):
     for vrf_name in sorted(set(device["vrf_instances"]) | set(modelled["vrfs"])):
         inst = device["vrf_instances"].get(vrf_name) or {}
         if vrf_name not in by_name:
-            if not (inst.get("rd") or vrf_name in modelled["vrfs"]):
+            if vrf_name not in modelled["vrfs"]:
                 continue
             by_name[vrf_name] = {
                 "name": vrf_name,

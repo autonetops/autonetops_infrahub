@@ -80,8 +80,10 @@ Platform decisions the renderers own:
   the families of its `afi_safis`.
 - **EOS** activates a peer in ipv4 by itself, so a peer without `ipv4-unicast`
   gets `no neighbor <peer> activate` there. A VRF the PE has a record of is
-  configured (`vrf instance`, RD, route targets) whether it has a neighbor or
-  not.
+  configured (`vrf instance`) whether it has a neighbor or not. Its RD and
+  route targets live inside `router bgp` on EOS and are written once the VRF
+  takes part in BGP on that PE (a neighbor in it, or `bgp_redistribute`), so
+  the change that adds the first neighbor carries them.
 - **IOS-XR** sends communities to an internal neighbor without being told. It
   drops every route of an external neighbor that has no route policy, so such
   a session without an import and an export policy fails the artifact.
