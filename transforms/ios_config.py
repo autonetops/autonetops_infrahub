@@ -129,8 +129,8 @@ def build_view(data):
         vrf_name = _v(vrf["name"])
         instances[vrf_name] = {
             "rd": _v(inst.get("route_distinguisher")),
-            "import_rt": _v((_node(vrf.get("import_rt")) or {}).get("name")),
-            "export_rt": _v((_node(vrf.get("export_rt")) or {}).get("name")),
+            "import_rt": _v((_node(inst.get("import_rt")) or _node(vrf.get("import_rt")) or {}).get("name")),
+            "export_rt": _v((_node(inst.get("export_rt")) or _node(vrf.get("export_rt")) or {}).get("name")),
             "redistribute": _v(inst.get("bgp_redistribute")) or [],
         }
         for member in _edges(inst.get("interfaces")):

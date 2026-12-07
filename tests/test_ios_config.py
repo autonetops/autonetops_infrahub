@@ -36,10 +36,12 @@ def iface(name, *addresses, kind="InterfacePhysical", **kw):
     }
 
 
-def vrf_record(name, rd=None, members=(), import_rt=None, export_rt=None, redistribute=None):
+def vrf_record(name, rd=None, members=(), import_rt=None, export_rt=None, redistribute=None, pe_import=None, pe_export=None):
     return {
         "route_distinguisher": v(rd),
         "bgp_redistribute": v(redistribute),
+        "import_rt": node({"name": v(pe_import)}) if pe_import else node(None),
+        "export_rt": node({"name": v(pe_export)}) if pe_export else node(None),
         "vrf": node({
             "name": v(name),
             "import_rt": node({"name": v(import_rt)}) if import_rt else node(None),
@@ -118,6 +120,16 @@ def test_vrf_definitions():
     assert block(text, "vrf definition oob") == [
         "vrf definition oob", " !", " address-family ipv4", " exit-address-family"]
     assert " vrf forwarding v300" in block(text, "interface Tunnel300")
+
+
+def test_route_targets_of_this_pe_replace_the_vrfs():
+    # s100 as DC02-RR-01 runs it (the VRF holds none) and v300 with only its import replaced
+    text = render(vrfs=[
+        vrf_record("s100", "10.245.246.253:100", pe_import="20:199", pe_export="20:100"),
+        vrf_record("v300", "10.245.246.246:300", import_rt="20:100", export_rt="20:199", pe_import="20:111"),
+    ])
+    assert block(text, "vrf definition s100")[4:6] == ["  route-target export 20:100", "  route-target import 20:199"]
+    assert block(text, "vrf definition v300")[4:6] == ["  route-target export 20:199", "  route-target import 20:111"]
 
 
 def test_a_vrf_only_a_bgp_neighbor_names_is_defined():

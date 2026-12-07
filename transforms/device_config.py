@@ -195,8 +195,8 @@ def parse_vrf_instances(node):
         instances[_v(vrf["name"])] = {
             "rd": _v(inst.get("route_distinguisher")),
             "interfaces": {_v(i["name"]) for i in _edges(inst.get("interfaces"))},
-            "import_rt": _v((_node(vrf.get("import_rt")) or {}).get("name")),
-            "export_rt": _v((_node(vrf.get("export_rt")) or {}).get("name")),
+            "import_rt": _v((_node(inst.get("import_rt")) or _node(vrf.get("import_rt")) or {}).get("name")),
+            "export_rt": _v((_node(inst.get("export_rt")) or _node(vrf.get("export_rt")) or {}).get("name")),
             "redistribute": _v(inst.get("bgp_redistribute")) or [],
         }
     return instances

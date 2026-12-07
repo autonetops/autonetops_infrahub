@@ -73,6 +73,21 @@ query device_config($device: String!) {
               bgp_redistribute {
                 value
               }
+              # set only where this PE differs from the VRF
+              import_rt {
+                node {
+                  name {
+                    value
+                  }
+                }
+              }
+              export_rt {
+                node {
+                  name {
+                    value
+                  }
+                }
+              }
               vrf {
                 node {
                   name {

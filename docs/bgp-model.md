@@ -22,8 +22,13 @@ Schema: `schemas/routing_bgp.yml`, plus one attribute in `schemas/ipam_vrf.yml`.
 | `DcimDevice` | `asn`, `bgp_keepalive` + `bgp_hold_time`, `bgp_redistribute` (global table) |
 | `RoutingBGPPeerGroup` | settings several neighbors of one device share (`DcimDevice.bgp_peer_groups`) |
 | `RoutingBGPSession` | one neighbor of one device (`DcimDevice.bgp_sessions`) |
-| `IpamVRFRouteDistinguisher` | the VRF on one PE: its RD and `bgp_redistribute` for that VRF |
+| `IpamVRFRouteDistinguisher` | the VRF on one PE: its RD and `bgp_redistribute` for that VRF; `import_rt` / `export_rt` only where this PE differs from the VRF |
 | `IpamVRF` | the route targets of the VRF (`import_rt`, `export_rt`) |
+
+A route target set on a PE's `IpamVRFRouteDistinguisher` replaces the VRF's
+for that PE, one direction at a time. A VRF whose PEs disagree keeps none of
+its own: `s100` exports 20:100 and imports 20:199 on the four RRs, and only
+imports 20:100 on the PEs, so each of its records carries its own.
 | `RoutingPolicyBGP` | a route map or prefix list a neighbor names, by name only |
 
 A session and a peer group have the same settings:

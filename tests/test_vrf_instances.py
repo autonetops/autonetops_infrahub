@@ -219,6 +219,15 @@ def test_parse_instances():
     }
 
 
+def test_parse_instances_route_targets_of_this_pe_win():
+    node = _device_node()
+    inst = node["vrf_instances"]["edges"][0]["node"]
+    inst["vrf"]["node"].update(import_rt={"node": {"name": v("20:199")}}, export_rt={"node": {"name": v("20:100")}})
+    inst["import_rt"] = {"node": {"name": v("20:100")}}  # this PE imports what the VRF exports
+    got = parse_vrf_instances(node)["s100"]
+    assert (got["import_rt"], got["export_rt"]) == ("20:100", "20:100")
+
+
 def test_rd_is_per_device():
     assert vrf_rd(_device(), "s100") == "10.255.0.1:100"
 
